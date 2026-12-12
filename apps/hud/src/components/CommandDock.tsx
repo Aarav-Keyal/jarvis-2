@@ -1,15 +1,17 @@
 import { useRef, type ChangeEvent, type KeyboardEvent } from 'react';
-import { Camera, ImagePlus, Mic, Send } from 'lucide-react';
+import { AudioLines, Camera, ImagePlus, Mic, Send } from 'lucide-react';
 
 interface CommandDockProps {
   prompt: string;
   busy: boolean;
   recording: boolean;
+  liveMode: boolean;
   onPromptChange: (value: string) => void;
   onSend: () => void;
   onCameraVision: () => void;
   onUploadPhoto: (file: File) => void;
   onMicTap: () => void;
+  onToggleLive: () => void;
   fileInputTriggerRef?: { current: (() => void) | null };
 }
 
@@ -22,11 +24,13 @@ export function CommandDock({
   prompt,
   busy,
   recording,
+  liveMode,
   onPromptChange,
   onSend,
   onCameraVision,
   onUploadPhoto,
   onMicTap,
+  onToggleLive,
   fileInputTriggerRef,
 }: CommandDockProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -101,6 +105,16 @@ export function CommandDock({
           onKeyDown={handleKeyDown}
           placeholder="Ask J.A.R.V.I.S..."
         />
+
+        <button
+          type="button"
+          className={`dock-btn live-dock-btn${liveMode ? ' live-active' : ''}`}
+          onClick={onToggleLive}
+          title={liveMode ? 'End J.A.R.V.I.S. LIVE' : 'Start J.A.R.V.I.S. LIVE Continuous Conversation'}
+          aria-label="Toggle J.A.R.V.I.S. LIVE"
+        >
+          <AudioLines size={17} />
+        </button>
 
         <button
           type="button"

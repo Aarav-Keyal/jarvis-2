@@ -3,8 +3,17 @@ import type { PluginListenerHandle } from '@capacitor/core';
 import { isNativeCapacitor } from '../config/defaults';
 import { audioAnalyzer } from '../core/audioAnalyzer';
 
+export type VoiceState =
+  | 'IDLE'
+  | 'WAKE_STANDBY'
+  | 'ACTIVE_LISTEN'
+  | 'LIVE_LISTEN'
+  | 'PROCESSING'
+  | 'SPEAKING';
+
 interface SpeechRecognitionAlternativeLike {
   transcript: string;
+  confidence?: number;
 }
 
 interface SpeechRecognitionResultLike {
@@ -37,49 +46,53 @@ interface BrowserSpeechRecognition {
 type BrowserSpeechCtor = new () => BrowserSpeechRecognition;
 
 export interface SpeechCallbacks {
-  onListeningChange: (listening: boolean, mode: 'ptt' | 'wake-idle' | 'wake-armed') => void;
+  onStateChange: (state: VoiceState, followUpSecsLeft: number) => void;
   onInterim: (text: string) => void;
   onWakePhrase: (remainderCommand: string) => Promise<void> | void;
-  onCommand: (command: string) => void;
+  onCommand: (command: string, source: 'live' | 'voice') => void;
   onError: (message: string) => void;
   onMicHealth?: (level: number, alive: boolean) => void;
 }
 
-// Fuzzy phonetic wake-word matchers tuned for Indian-English & general STT quirks
-const WAKE_PRIMARY_REGEX =
-  /\b(?:hey\s+|ok\s+|okay\s+|yo\s+|hi\s+)?(?:j[ae]rv[iea]s?h?|jarv|charvis|garvis)\b[\s,.:;-]*(.*)/i;
-const WAKE_START_REGEX =
-  /^(?:hey\s+|ok\s+|okay\s+)?(?:service|travis|javis|darvis)\b[\s,.:;-]*(.*)/i;
+// Strict clear wake matcher — avoids false activations on "service", "travis", "darvis", "charvis"
+const STRICT_WAKE_REGEX =
+  /\b(?:hey\s+|ok\s+|okay\s+|yo\s+|hi\s+)?(?:jarvis|jarvish|jarves|jarvas)\b[\s,.:;-]*(.*)/i;
 
-export function matchFuzzyWakePhrase(heard: string): { matched: boolean; remainder: string } {
-  const m1 = heard.match(WAKE_PRIMARY_REGEX);
-  if (m1) return { matched: true, remainder: (m1[1] || '').trim() };
-  const m2 = heard.match(WAKE_START_REGEX);
-  if (m2) return { matched: true, remainder: (m2[1] || '').trim() };
-  return { matched: false, remainder: '' };
+export function matchWakePhrase(heard: string): { matched: boolean; remainder: string } {
+  const m = heard.match(STRICT_WAKE_REGEX);
+  if (!m) return { matched: false, remainder: '' };
+  const remainder = (m[1] || '').trim();
+  return { matched: true, remainder };
+}
+
+function playWakePingChime(): void {
+  audioAnalyzer.ensureContext();
+  audioAnalyzer.playChime(780, 0.08, 0.08);
+  window.setTimeout(() => audioAnalyzer.playChime(1040, 0.11, 0.08), 85);
 }
 
 /**
- * Self-Healing WakeWordEngine + Push-to-Talk Controller:
- * - Watchdog heartbeat every 2000ms detects Chrome silent termination / 45s stalls & restarts with backoff
- * - Deterministic TTS pause/resume handoff (250ms post-speech) so J.A.R.V.I.S. never hears himself
- * - Fuzzy phonetic wake matcher + 8-second follow-up command capture window
- * - Native Capacitor Android SpeechRecognition fallback
+ * Unified 6-State Voice Conversation Engine (Mark IV.2):
+ * IDLE -> WAKE_STANDBY -> ACTIVE_LISTEN (10s initial / 15s continuous follow-up)
+ *      -> LIVE_LISTEN (Gemini Live continuous turns)
+ *      -> PROCESSING -> SPEAKING -> 350ms anti-echo cooldown -> auto re-arm
  */
 class JarvisSpeechController {
   private webRecog: BrowserSpeechRecognition | null = null;
-  private wakeLoopEnabled = false;
-  private awaitingWakeCommand = false;
-  private activeMode: 'none' | 'ptt' | 'wake' = 'none';
-  private isRecognizingFlag = false;
-  private busy = false;
-  private pausedForTts = false;
+  private voiceState: VoiceState = 'IDLE';
+
+  private wakeEnabled = false;
+  private liveMode = false;
+  private resumeFollowUpAfterTts = false;
 
   private lastCallbacks: SpeechCallbacks | null = null;
   private lastActivityAt = 0;
   private backoffMs = 300;
+  private followUpSecsLeft = 0;
+
   private restartTimer: number | null = null;
-  private followUpTimer: number | null = null;
+  private silenceTimer: number | null = null;
+  private followUpCountdownTimer: number | null = null;
   private watchdogTimer: number | null = null;
   private micTelemetryTimer: number | null = null;
 
@@ -99,54 +112,166 @@ class JarvisSpeechController {
     return Boolean(this.getWebSpeechCtor()) || isNativeCapacitor();
   }
 
-  public isRecognizing(): boolean {
-    return this.isRecognizingFlag || this.nativeActive;
+  public getState(): VoiceState {
+    return this.voiceState;
   }
 
   public isWakeEnabled(): boolean {
-    return this.wakeLoopEnabled;
+    return this.wakeEnabled;
+  }
+
+  public isLiveMode(): boolean {
+    return this.liveMode;
+  }
+
+  public isRecognizing(): boolean {
+    return Boolean(this.webRecog) || this.nativeActive;
+  }
+
+  private setState(next: VoiceState, secs = 0): void {
+    this.voiceState = next;
+    this.followUpSecsLeft = secs;
+    this.lastCallbacks?.onStateChange(next, secs);
   }
 
   public setBusy(busy: boolean): void {
-    this.busy = busy;
-    if (!busy && this.wakeLoopEnabled && !this.pausedForTts && !this.isRecognizing()) {
-      this.scheduleWakeRestart(260);
+    if (busy) {
+      this.clearSilenceTimer();
+      this.clearFollowUpCountdown();
+      this.setState('PROCESSING', 0);
+      this.stopActiveRecognizerOnly();
+      return;
+    }
+
+    // Command finished without TTS (e.g., Texting mode or autoSpeak=false)
+    if (this.voiceState === 'PROCESSING') {
+      this.rearmPostTurn();
     }
   }
 
   /**
-   * Pause wake recognition cleanly while J.A.R.V.I.S. speaks via TTS,
-   * then deterministically restart 250ms after speech ends.
+   * Hard-aborts mic during TTS, then enforces a strict 350ms anti-echo cooldown
+   * before seamlessly re-arming LIVE_LISTEN or 15s ACTIVE_LISTEN follow-up.
    */
   public setSpeakingPaused(speaking: boolean): void {
-    this.pausedForTts = speaking;
     if (speaking) {
       this.clearRestartTimer();
+      this.clearSilenceTimer();
+      this.clearFollowUpCountdown();
+      this.setState('SPEAKING', 0);
       this.stopActiveRecognizerOnly();
-    } else if (this.wakeLoopEnabled && !this.busy && this.lastCallbacks) {
-      this.backoffMs = 300;
-      this.scheduleWakeRestart(250);
+      return;
+    }
+
+    if (this.voiceState === 'SPEAKING') {
+      this.rearmPostTurn();
     }
   }
 
-  public async setWakeEnabled(enabled: boolean, cb: SpeechCallbacks): Promise<boolean> {
+  private rearmPostTurn(): void {
+    if (!this.lastCallbacks) {
+      this.setState('IDLE', 0);
+      return;
+    }
+    if (this.liveMode) {
+      this.backoffMs = 300;
+      this.setState('LIVE_LISTEN', 0);
+      this.scheduleRecognizerStart(350, 'live');
+    } else if (this.wakeEnabled) {
+      this.backoffMs = 300;
+      if (this.resumeFollowUpAfterTts) {
+        this.resumeFollowUpAfterTts = false;
+        this.startFollowUpCountdown(15, this.lastCallbacks);
+        this.scheduleRecognizerStart(350, 'wake');
+      } else {
+        this.setState('WAKE_STANDBY', 0);
+        this.scheduleRecognizerStart(350, 'wake');
+      }
+    } else {
+      this.resumeFollowUpAfterTts = false;
+      audioAnalyzer.detachMic();
+      this.setState('IDLE', 0);
+    }
+  }
+
+  /**
+   * 1-Tap Barge-In / Interrupt while J.A.R.V.I.S. is speaking.
+   */
+  public async interruptAndListen(cb: SpeechCallbacks): Promise<void> {
     this.lastCallbacks = cb;
-    this.wakeLoopEnabled = enabled;
+    this.clearRestartTimer();
+    this.clearSilenceTimer();
+    if (this.liveMode) {
+      this.setState('LIVE_LISTEN', 0);
+      await this.startRecognizer('live', cb);
+    } else if (this.wakeEnabled) {
+      this.startFollowUpCountdown(15, cb);
+      await this.startRecognizer('wake', cb);
+    } else {
+      this.setState('ACTIVE_LISTEN', 10);
+      await this.startRecognizer('ptt', cb);
+    }
+  }
+
+  public async setLiveEnabled(enabled: boolean, cb: SpeechCallbacks): Promise<boolean> {
+    this.lastCallbacks = cb;
+    this.liveMode = enabled;
+    this.clearRestartTimer();
+    this.clearSilenceTimer();
+    this.clearFollowUpCountdown();
+
     if (!enabled) {
-      this.awaitingWakeCommand = false;
-      this.stopWatchdog();
-      this.clearFollowUpTimer();
-      await this.stopAll(cb);
-      cb.onMicHealth?.(0, false);
+      if (this.wakeEnabled) {
+        this.setState('WAKE_STANDBY', 0);
+        this.startWatchdog();
+        await this.startRecognizer('wake', cb);
+      } else {
+        this.stopWatchdog();
+        await this.stopAll(cb);
+        cb.onMicHealth?.(0, false);
+      }
       return false;
     }
 
     this.backoffMs = 300;
+    this.setState('LIVE_LISTEN', 0);
     this.startWatchdog();
-    const ok = await this.start(true, cb);
+    const ok = await this.startRecognizer('live', cb);
     if (!ok) {
-      this.wakeLoopEnabled = false;
+      this.liveMode = false;
+      this.setState(this.wakeEnabled ? 'WAKE_STANDBY' : 'IDLE', 0);
+      cb.onMicHealth?.(0, false);
+    }
+    return ok;
+  }
+
+  public async setWakeEnabled(enabled: boolean, cb: SpeechCallbacks): Promise<boolean> {
+    this.lastCallbacks = cb;
+    this.wakeEnabled = enabled;
+    this.clearRestartTimer();
+    this.clearSilenceTimer();
+    this.clearFollowUpCountdown();
+
+    if (!enabled) {
+      this.resumeFollowUpAfterTts = false;
+      if (!this.liveMode) {
+        this.stopWatchdog();
+        await this.stopAll(cb);
+        cb.onMicHealth?.(0, false);
+      }
+      return false;
+    }
+
+    if (this.liveMode) return true;
+
+    this.backoffMs = 300;
+    this.setState('WAKE_STANDBY', 0);
+    this.startWatchdog();
+    const ok = await this.startRecognizer('wake', cb);
+    if (!ok) {
+      this.wakeEnabled = false;
       this.stopWatchdog();
+      this.setState('IDLE', 0);
       cb.onMicHealth?.(0, false);
     }
     return ok;
@@ -154,23 +279,23 @@ class JarvisSpeechController {
 
   public async togglePushToTalk(cb: SpeechCallbacks): Promise<void> {
     this.lastCallbacks = cb;
-    if (this.activeMode === 'ptt' || (this.nativeActive && !this.wakeLoopEnabled)) {
+    if (this.voiceState === 'ACTIVE_LISTEN' && !this.wakeEnabled && !this.liveMode) {
       await this.stopAll(cb);
       return;
     }
-    this.awaitingWakeCommand = true;
     this.clearRestartTimer();
-    await this.start(false, cb);
+    this.clearFollowUpCountdown();
+    this.resumeFollowUpAfterTts = true;
+    this.setState('ACTIVE_LISTEN', 10);
+    await this.startRecognizer(this.liveMode ? 'live' : 'ptt', cb);
   }
 
   public async stopAll(cb?: SpeechCallbacks): Promise<void> {
     this.clearRestartTimer();
-    this.clearFollowUpTimer();
-    this.activeMode = 'none';
-    this.isRecognizingFlag = false;
-    audioAnalyzer.detachMic();
-
+    this.clearSilenceTimer();
+    this.clearFollowUpCountdown();
     this.stopActiveRecognizerOnly();
+    audioAnalyzer.detachMic();
 
     if (this.nativeActive) {
       this.nativeActive = false;
@@ -181,14 +306,14 @@ class JarvisSpeechController {
       }
     }
     await this.clearNativeListeners();
-    cb?.onListeningChange(false, 'ptt');
+    this.setState('IDLE', 0);
+    cb?.onMicHealth?.(0, false);
   }
 
   private stopActiveRecognizerOnly(): void {
     if (this.webRecog) {
       const ref = this.webRecog;
       this.webRecog = null;
-      this.isRecognizingFlag = false;
       try {
         ref.onend = null;
         ref.onerror = null;
@@ -196,7 +321,7 @@ class JarvisSpeechController {
         if (typeof ref.abort === 'function') ref.abort();
         else ref.stop();
       } catch {
-        // Ignore
+        // Ignore abort errors
       }
     }
   }
@@ -208,32 +333,63 @@ class JarvisSpeechController {
     }
   }
 
-  private clearFollowUpTimer(): void {
-    if (this.followUpTimer !== null) {
-      window.clearTimeout(this.followUpTimer);
-      this.followUpTimer = null;
+  private clearSilenceTimer(): void {
+    if (this.silenceTimer !== null) {
+      window.clearTimeout(this.silenceTimer);
+      this.silenceTimer = null;
     }
   }
 
-  private armFollowUpWindow(cb: SpeechCallbacks): void {
-    this.clearFollowUpTimer();
-    this.awaitingWakeCommand = true;
-    this.followUpTimer = window.setTimeout(() => {
-      if (this.awaitingWakeCommand) {
-        this.awaitingWakeCommand = false;
-        cb.onListeningChange(false, this.wakeLoopEnabled ? 'wake-idle' : 'ptt');
-      }
-    }, 8000);
+  private clearFollowUpCountdown(): void {
+    if (this.followUpCountdownTimer !== null) {
+      window.clearInterval(this.followUpCountdownTimer);
+      this.followUpCountdownTimer = null;
+    }
+    this.followUpSecsLeft = 0;
   }
 
-  private scheduleWakeRestart(delayMs?: number): void {
-    if (!this.wakeLoopEnabled || this.pausedForTts || this.busy || !this.lastCallbacks) return;
+  private startFollowUpCountdown(seconds: number, cb: SpeechCallbacks): void {
+    this.clearFollowUpCountdown();
+    this.followUpSecsLeft = seconds;
+    this.setState('ACTIVE_LISTEN', seconds);
+    void this.attachMicVisualizer();
+
+    this.followUpCountdownTimer = window.setInterval(() => {
+      if (this.voiceState !== 'ACTIVE_LISTEN') {
+        this.clearFollowUpCountdown();
+        return;
+      }
+      this.followUpSecsLeft = Math.max(0, this.followUpSecsLeft - 1);
+      cb.onStateChange('ACTIVE_LISTEN', this.followUpSecsLeft);
+
+      if (this.followUpSecsLeft <= 0) {
+        this.clearFollowUpCountdown();
+        this.clearSilenceTimer();
+        if (this.wakeEnabled) {
+          this.setState('WAKE_STANDBY', 0);
+        } else {
+          void this.stopAll(cb);
+        }
+      }
+    }, 1000);
+  }
+
+  private scheduleRecognizerStart(delayMs: number | undefined, mode: 'wake' | 'live'): void {
+    if (this.voiceState === 'PROCESSING' || this.voiceState === 'SPEAKING') return;
+    if (!this.lastCallbacks) return;
+    if (mode === 'live' && !this.liveMode) return;
+    if (mode === 'wake' && !this.wakeEnabled) return;
+
     this.clearRestartTimer();
     const wait = delayMs ?? this.backoffMs;
-    this.backoffMs = Math.min(1500, wait === 300 ? 800 : 1500);
+    this.backoffMs = Math.min(1500, wait <= 350 ? 800 : 1500);
     this.restartTimer = window.setTimeout(() => {
-      if (this.wakeLoopEnabled && !this.pausedForTts && !this.busy && this.lastCallbacks) {
-        void this.start(true, this.lastCallbacks);
+      if (!this.lastCallbacks) return;
+      if (this.voiceState === 'PROCESSING' || this.voiceState === 'SPEAKING') return;
+      if (this.liveMode) {
+        void this.startRecognizer('live', this.lastCallbacks);
+      } else if (this.wakeEnabled) {
+        void this.startRecognizer('wake', this.lastCallbacks);
       }
     }, wait);
   }
@@ -243,25 +399,33 @@ class JarvisSpeechController {
     this.lastActivityAt = Date.now();
 
     this.watchdogTimer = window.setInterval(() => {
-      if (!this.wakeLoopEnabled || !this.lastCallbacks) return;
-      if (this.pausedForTts || this.busy) return;
+      if (!this.lastCallbacks) return;
+      if (!this.liveMode && !this.wakeEnabled) return;
+      if (this.voiceState === 'PROCESSING' || this.voiceState === 'SPEAKING') return;
 
       const stalled = Date.now() - this.lastActivityAt > 45_000;
       const dead = !this.isRecognizing() && this.restartTimer === null;
 
       if (stalled || dead) {
-        if (stalled) {
-          this.stopActiveRecognizerOnly();
-        }
+        if (stalled) this.stopActiveRecognizerOnly();
         this.lastActivityAt = Date.now();
-        this.scheduleWakeRestart(300);
+        this.scheduleRecognizerStart(300, this.liveMode ? 'live' : 'wake');
       }
     }, 2000);
 
     this.micTelemetryTimer = window.setInterval(() => {
-      if (!this.wakeLoopEnabled || !this.lastCallbacks) return;
-      const frame = audioAnalyzer.sampleTelemetry(false, this.isRecognizing(), performance.now() / 1000);
-      this.lastCallbacks.onMicHealth?.(frame.level, this.isRecognizing() && !this.pausedForTts);
+      if (!this.lastCallbacks) return;
+      if (!this.liveMode && !this.wakeEnabled && this.voiceState !== 'ACTIVE_LISTEN') return;
+      const activeListening =
+        this.voiceState === 'LIVE_LISTEN' ||
+        this.voiceState === 'ACTIVE_LISTEN' ||
+        this.voiceState === 'WAKE_STANDBY';
+      const frame = audioAnalyzer.sampleTelemetry(
+        false,
+        activeListening && this.isRecognizing(),
+        performance.now() / 1000
+      );
+      this.lastCallbacks.onMicHealth?.(frame.level, activeListening && this.isRecognizing());
     }, 180);
   }
 
@@ -278,7 +442,7 @@ class JarvisSpeechController {
 
   private async attachMicVisualizer(): Promise<void> {
     if (isNativeCapacitor()) return;
-    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return;
+    if (typeof navigator.mediaDevices?.getUserMedia !== 'function') return;
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: {
@@ -290,16 +454,19 @@ class JarvisSpeechController {
       });
       await audioAnalyzer.attachMicStream(stream);
     } catch {
-      // Non-fatal: Web Speech API continues cleanly even if browser locks dual stream
+      // Safe fallback when Web Speech handles hardware mic exclusively
     }
   }
 
-  private async start(isWakeLoop: boolean, cb: SpeechCallbacks): Promise<boolean> {
+  private async startRecognizer(
+    mode: 'ptt' | 'wake' | 'live',
+    cb: SpeechCallbacks
+  ): Promise<boolean> {
     this.clearRestartTimer();
 
     if (isNativeCapacitor()) {
-      const nativeOk = await this.startNativeCapacitor(isWakeLoop, cb);
-      if (nativeOk) return true;
+      const ok = await this.startNativeCapacitor(mode, cb);
+      if (ok) return true;
     }
 
     const WebSR = this.getWebSpeechCtor();
@@ -309,129 +476,178 @@ class JarvisSpeechController {
     }
 
     this.stopActiveRecognizerOnly();
-    this.activeMode = isWakeLoop ? 'wake' : 'ptt';
 
-    if (!isWakeLoop || this.awaitingWakeCommand) {
+    if (mode === 'live' || mode === 'ptt' || this.voiceState === 'ACTIVE_LISTEN') {
       void this.attachMicVisualizer();
     }
 
     const recog = new WebSR();
     recog.lang = 'en-IN';
     recog.interimResults = true;
-    recog.continuous = isWakeLoop;
+    recog.continuous = mode !== 'ptt';
 
-    let lastFinalChunk = '';
+    let lastDispatchedChunk = '';
+    let latestInterimUtterance = '';
 
-    recog.onstart = () => {
-      this.isRecognizingFlag = true;
-      this.lastActivityAt = Date.now();
-      this.backoffMs = 300;
-      const mode = !isWakeLoop
-        ? 'ptt'
-        : this.awaitingWakeCommand
-          ? 'wake-armed'
-          : 'wake-idle';
-      cb.onListeningChange(!isWakeLoop || this.awaitingWakeCommand, mode);
-      cb.onMicHealth?.(0.15, true);
+    const dispatchCommand = (rawCmd: string, isWakeOneBreath = false) => {
+      const clean = rawCmd.trim();
+      const alphaCount = clean.replace(/[^a-zA-Z0-9]/g, '').length;
+      if (alphaCount < 2) return;
+      if (clean === lastDispatchedChunk) return;
+      lastDispatchedChunk = clean;
+      latestInterimUtterance = '';
+
+      this.clearSilenceTimer();
+      this.clearFollowUpCountdown();
+
+      // Exit phrases cleanly handled
+      if (this.liveMode && /\b(?:stop\s+live|end\s+live|go\s+to\s+standby|sleep\s+jarvis|that's\s+all)\b/i.test(clean)) {
+        this.liveMode = false;
+        this.resumeFollowUpAfterTts = false;
+        this.setState('PROCESSING', 0);
+        this.stopActiveRecognizerOnly();
+        cb.onCommand(clean, 'live');
+        return;
+      }
+
+      if (
+        !this.liveMode &&
+        this.voiceState === 'ACTIVE_LISTEN' &&
+        /^(?:thanks|thank you|never\s*mind|standby|cancel)$/i.test(clean)
+      ) {
+        this.resumeFollowUpAfterTts = false;
+        if (this.wakeEnabled) this.setState('WAKE_STANDBY', 0);
+        else void this.stopAll(cb);
+        return;
+      }
+
+      this.resumeFollowUpAfterTts = !this.liveMode && (this.wakeEnabled || mode === 'ptt');
+      this.setState('PROCESSING', 0);
+      this.stopActiveRecognizerOnly();
+
+      if (isWakeOneBreath) {
+        void cb.onWakePhrase(clean);
+      } else {
+        cb.onCommand(clean, this.liveMode ? 'live' : 'voice');
+      }
     };
 
-    recog.onresult = async (ev) => {
+    recog.onstart = () => {
       this.lastActivityAt = Date.now();
       this.backoffMs = 300;
+      cb.onMicHealth?.(0.18, true);
+    };
+
+    recog.onresult = (ev) => {
+      this.lastActivityAt = Date.now();
+      this.backoffMs = 300;
+      if (this.voiceState === 'PROCESSING' || this.voiceState === 'SPEAKING') return;
 
       let finalStr = '';
       let interimStr = '';
+      let minConf = 1.0;
+
       for (let i = ev.resultIndex; i < ev.results.length; i++) {
         const res = ev.results[i];
-        if (!res || !res[0]) continue;
-        const tr = res[0].transcript;
-        if (res.isFinal) finalStr += tr;
-        else interimStr += tr;
+        const alt = res?.[0];
+        if (!res || !alt) continue;
+        if (typeof alt.confidence === 'number' && alt.confidence > 0 && alt.confidence < minConf) {
+          minConf = alt.confidence;
+        }
+        if (res.isFinal) finalStr += alt.transcript;
+        else interimStr += alt.transcript;
       }
 
       const heard = (finalStr || interimStr).trim();
       if (!heard) return;
-      cb.onMicHealth?.(Math.min(1, 0.25 + heard.length / 32), true);
+      cb.onMicHealth?.(Math.min(1, 0.25 + heard.length / 28), true);
 
-      if (isWakeLoop && !this.awaitingWakeCommand) {
-        const fuzzy = matchFuzzyWakePhrase(heard);
-        if (fuzzy.matched) {
-          if (finalStr) {
-            if (finalStr === lastFinalChunk) return;
-            lastFinalChunk = finalStr;
-            if (fuzzy.remainder.length >= 2) {
-              this.clearFollowUpTimer();
-              await cb.onWakePhrase(fuzzy.remainder);
-            } else {
-              this.armFollowUpWindow(cb);
-              void this.attachMicVisualizer();
-              cb.onListeningChange(true, 'wake-armed');
-              await cb.onWakePhrase('');
-            }
+      // Mode 1: Strict WAKE_STANDBY (only "Jarvis" / "Hey Jarvis" / "OK Jarvis")
+      if (this.voiceState === 'WAKE_STANDBY') {
+        if (minConf < 0.52) return;
+        const wake = matchWakePhrase(heard);
+        if (!wake.matched) return;
+
+        const cleanRem = wake.remainder.replace(/[^a-zA-Z0-9]/g, '');
+        if (finalStr) {
+          if (cleanRem.length >= 2) {
+            dispatchCommand(wake.remainder, true);
           } else {
-            // Instant feedback as soon as wake word is detected mid-sentence
-            cb.onInterim(heard);
+            // Bare "Jarvis": DO NOT call n8n! Ping + 10s ACTIVE_LISTEN window
+            playWakePingChime();
+            cb.onInterim('');
+            this.startFollowUpCountdown(10, cb);
+            void cb.onWakePhrase('');
           }
+        } else {
+          cb.onInterim(heard);
         }
         return;
       }
 
+      // Mode 2: ACTIVE_LISTEN or LIVE_LISTEN
       cb.onInterim(heard);
-      if (finalStr) {
-        const cleanCmd = finalStr.trim();
-        if (!cleanCmd || cleanCmd === lastFinalChunk) return;
-        lastFinalChunk = cleanCmd;
+      latestInterimUtterance = heard;
 
-        this.clearFollowUpTimer();
-        this.awaitingWakeCommand = false;
-        audioAnalyzer.detachMic();
-        cb.onListeningChange(false, isWakeLoop ? 'wake-idle' : 'ptt');
+      // Reset 1350ms silence-end detector on active speech
+      this.clearSilenceTimer();
+      const candidateAlpha = heard.replace(/[^a-zA-Z0-9]/g, '').length;
 
-        if (!isWakeLoop) {
-          this.activeMode = 'none';
-          this.isRecognizingFlag = false;
-          try {
-            recog.stop();
-          } catch {
-            // Ignore
+      if (finalStr && candidateAlpha >= 2) {
+        dispatchCommand(finalStr, false);
+        return;
+      }
+
+      if (candidateAlpha >= 2) {
+        this.silenceTimer = window.setTimeout(() => {
+          if (
+            (this.voiceState === 'ACTIVE_LISTEN' || this.voiceState === 'LIVE_LISTEN') &&
+            latestInterimUtterance.trim()
+          ) {
+            dispatchCommand(latestInterimUtterance, false);
           }
-        }
-        cb.onCommand(cleanCmd);
+        }, 1350);
       }
     };
 
     recog.onerror = (ev) => {
-      this.isRecognizingFlag = false;
-      this.lastActivityAt = Date.now();
-      audioAnalyzer.detachMic();
+      this.webRecog = null;
+      this.clearSilenceTimer();
       const errCode = ev.error || '';
 
       if (errCode === 'not-allowed' || errCode === 'service-not-allowed') {
-        this.wakeLoopEnabled = false;
-        this.activeMode = 'none';
+        this.wakeEnabled = false;
+        this.liveMode = false;
         this.stopWatchdog();
-        cb.onListeningChange(false, 'ptt');
+        this.setState('IDLE', 0);
         cb.onMicHealth?.(0, false);
         cb.onError('Microphone permission denied. Allow mic access in browser/app settings.');
         return;
       }
 
-      cb.onListeningChange(false, isWakeLoop ? 'wake-idle' : 'ptt');
-      if (this.wakeLoopEnabled && !this.pausedForTts && !this.busy) {
-        this.scheduleWakeRestart();
+      if (this.voiceState !== 'PROCESSING' && this.voiceState !== 'SPEAKING') {
+        if (this.liveMode) {
+          this.scheduleRecognizerStart(undefined, 'live');
+        } else if (this.wakeEnabled) {
+          this.scheduleRecognizerStart(undefined, 'wake');
+        } else {
+          this.setState('IDLE', 0);
+        }
       }
     };
 
     recog.onend = () => {
-      this.isRecognizingFlag = false;
+      this.webRecog = null;
+      this.clearSilenceTimer();
       this.lastActivityAt = Date.now();
-      audioAnalyzer.detachMic();
-      if (this.activeMode === 'ptt') {
-        this.activeMode = 'none';
-      }
-      cb.onListeningChange(false, isWakeLoop ? 'wake-idle' : 'ptt');
-      if (this.wakeLoopEnabled && !this.pausedForTts && !this.busy) {
-        this.scheduleWakeRestart();
+      if (this.voiceState !== 'PROCESSING' && this.voiceState !== 'SPEAKING') {
+        if (this.liveMode) {
+          this.scheduleRecognizerStart(280, 'live');
+        } else if (this.wakeEnabled) {
+          this.scheduleRecognizerStart(280, 'wake');
+        } else {
+          this.setState('IDLE', 0);
+        }
       }
     };
 
@@ -440,12 +656,12 @@ class JarvisSpeechController {
       recog.start();
       return true;
     } catch {
-      this.isRecognizingFlag = false;
-      this.activeMode = 'none';
-      if (this.wakeLoopEnabled && !this.pausedForTts && !this.busy) {
-        this.scheduleWakeRestart();
+      this.webRecog = null;
+      if (this.liveMode || this.wakeEnabled) {
+        this.scheduleRecognizerStart(450, this.liveMode ? 'live' : 'wake');
         return true;
       }
+      this.setState('IDLE', 0);
       cb.onError('Could not start microphone listener.');
       return false;
     }
@@ -467,7 +683,10 @@ class JarvisSpeechController {
     }
   }
 
-  private async startNativeCapacitor(isWakeLoop: boolean, cb: SpeechCallbacks): Promise<boolean> {
+  private async startNativeCapacitor(
+    mode: 'ptt' | 'wake' | 'live',
+    cb: SpeechCallbacks
+  ): Promise<boolean> {
     try {
       const avail = await NativeSpeech.available();
       if (!avail.available) return false;
@@ -483,53 +702,48 @@ class JarvisSpeechController {
 
       await this.clearNativeListeners();
       this.nativeActive = true;
-      this.activeMode = isWakeLoop ? 'wake' : 'ptt';
       this.lastActivityAt = Date.now();
 
       let lastHeard = '';
       let handledFinal = false;
 
-      const processUtterance = async (text: string) => {
+      const finishNative = async (text: string) => {
         if (handledFinal) return;
         handledFinal = true;
+        this.nativeActive = false;
         this.lastActivityAt = Date.now();
         const clean = text.trim();
-        this.nativeActive = false;
 
-        if (!clean) {
-          cb.onListeningChange(false, isWakeLoop ? 'wake-idle' : 'ptt');
-          if (this.wakeLoopEnabled && !this.pausedForTts && !this.busy) {
-            this.scheduleWakeRestart(450);
+        if (!clean || clean.replace(/[^a-zA-Z0-9]/g, '').length < 2) {
+          if (this.liveMode) this.scheduleRecognizerStart(400, 'live');
+          else if (this.wakeEnabled) this.scheduleRecognizerStart(400, 'wake');
+          else this.setState('IDLE', 0);
+          return;
+        }
+
+        if (this.voiceState === 'WAKE_STANDBY') {
+          const wake = matchWakePhrase(clean);
+          if (wake.matched) {
+            if (wake.remainder.replace(/[^a-zA-Z0-9]/g, '').length >= 2) {
+              this.resumeFollowUpAfterTts = true;
+              this.setState('PROCESSING', 0);
+              await cb.onWakePhrase(wake.remainder);
+            } else {
+              playWakePingChime();
+              this.startFollowUpCountdown(10, cb);
+              await cb.onWakePhrase('');
+              this.scheduleRecognizerStart(250, 'wake');
+            }
+          } else if (this.wakeEnabled) {
+            this.scheduleRecognizerStart(450, 'wake');
           }
           return;
         }
 
-        if (isWakeLoop && !this.awaitingWakeCommand) {
-          const fuzzy = matchFuzzyWakePhrase(clean);
-          if (fuzzy.matched) {
-            if (fuzzy.remainder.length >= 2) {
-              this.clearFollowUpTimer();
-              await cb.onWakePhrase(fuzzy.remainder);
-            } else {
-              this.armFollowUpWindow(cb);
-              cb.onListeningChange(true, 'wake-armed');
-              await cb.onWakePhrase('');
-              if (this.wakeLoopEnabled && !this.pausedForTts && !this.busy) {
-                this.scheduleWakeRestart(300);
-              }
-              return;
-            }
-          }
-        } else {
-          this.clearFollowUpTimer();
-          this.awaitingWakeCommand = false;
-          cb.onListeningChange(false, isWakeLoop ? 'wake-idle' : 'ptt');
-          cb.onCommand(clean);
-        }
-
-        if (this.wakeLoopEnabled && !this.pausedForTts && !this.busy) {
-          this.scheduleWakeRestart(600);
-        }
+        this.resumeFollowUpAfterTts = !this.liveMode && (this.wakeEnabled || mode === 'ptt');
+        this.clearFollowUpCountdown();
+        this.setState('PROCESSING', 0);
+        cb.onCommand(clean, this.liveMode ? 'live' : 'voice');
       };
 
       const partialHandle = await NativeSpeech.addListener('partialResults', (data) => {
@@ -537,22 +751,18 @@ class JarvisSpeechController {
         const heard = data.matches?.[0]?.trim() || '';
         if (!heard) return;
         lastHeard = heard;
-        if (!isWakeLoop || this.awaitingWakeCommand) {
+        if (this.voiceState !== 'WAKE_STANDBY') {
           cb.onInterim(heard);
         }
       });
 
       const stateHandle = await NativeSpeech.addListener('listeningState', (data) => {
         if (data.status === 'stopped') {
-          void processUtterance(lastHeard);
+          void finishNative(lastHeard);
         }
       });
 
       this.nativeListeners.push(partialHandle, stateHandle);
-      cb.onListeningChange(
-        !isWakeLoop || this.awaitingWakeCommand,
-        !isWakeLoop ? 'ptt' : this.awaitingWakeCommand ? 'wake-armed' : 'wake-idle'
-      );
 
       const res = await NativeSpeech.start({
         language: 'en-IN',
@@ -562,12 +772,11 @@ class JarvisSpeechController {
       });
 
       if (res?.matches?.length && !handledFinal) {
-        await processUtterance(res.matches[0] || lastHeard);
+        await finishNative(res.matches[0] || lastHeard);
       }
       return true;
     } catch {
       this.nativeActive = false;
-      this.activeMode = 'none';
       return false;
     }
   }

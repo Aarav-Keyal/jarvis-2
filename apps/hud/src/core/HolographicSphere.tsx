@@ -87,13 +87,25 @@ export function HolographicSphere({
       engineRef.current?.resetOrientation();
     };
 
+    const handleHandBrake = () => {
+      engineRef.current?.brakeRotation();
+    };
+
+    const handleHandPunch = () => {
+      engineRef.current?.applyPunchShockwave();
+    };
+
     window.addEventListener('pointermove', handlePointerMove, { passive: true });
     window.addEventListener('jarvis:sphere-spin', handleHandSpin);
     window.addEventListener('jarvis:sphere-reset', handleHandReset);
+    window.addEventListener('jarvis:sphere-brake', handleHandBrake);
+    window.addEventListener('jarvis:sphere-punch', handleHandPunch);
     return () => {
       window.removeEventListener('pointermove', handlePointerMove);
       window.removeEventListener('jarvis:sphere-spin', handleHandSpin);
       window.removeEventListener('jarvis:sphere-reset', handleHandReset);
+      window.removeEventListener('jarvis:sphere-brake', handleHandBrake);
+      window.removeEventListener('jarvis:sphere-punch', handleHandPunch);
       engine?.dispose();
       engineRef.current = null;
     };

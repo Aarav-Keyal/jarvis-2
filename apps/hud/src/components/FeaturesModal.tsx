@@ -63,6 +63,7 @@ export interface FeatureAction {
     | 'scan_screen'
     | 'upload_photo'
     | 'toggle_wake'
+    | 'live'
     | 'close_widgets'
     | 'open_drawer'
     | 'hand_tracking'
@@ -88,7 +89,27 @@ interface FeatureCardSpec {
 }
 
 const FEATURE_CATALOG: FeatureCardSpec[] = [
-  // MARK IV — IRON MAN STARK LAB SYSTEMS
+  // MARK IV — IRON MAN STARK LAB & MARK IV.2 LIVE SYSTEMS
+  {
+    id: 'm4_live',
+    category: 'mark4',
+    categoryLabel: 'Mark IV.2 LIVE',
+    title: 'J.A.R.V.I.S. LIVE Continuous Voice',
+    description: 'Hands-free Gemini-Live workshop conversation with 1-tap/Spacebar barge-in & 24-turn memory.',
+    examples: ['Go live', 'Start live mode', 'Stop live'],
+    icon: Radio,
+    action: { type: 'live' },
+  },
+  {
+    id: 'm4_gestures',
+    category: 'mark4',
+    categoryLabel: 'Mark IV.2 Gesture AI',
+    title: '3D Hand Gestures (Punch / Paper / Good)',
+    description: 'Tilt & scale-invariant Fist Punch Shockwave, Open-Palm Orbit, OK/Good Confirm & Thumbs-Up.',
+    examples: ['Open-Palm Orbit', 'Fist Punch Shockwave', 'OK / Good Confirm'],
+    icon: Sparkles,
+    action: { type: 'hand_tracking' },
+  },
   {
     id: 'm4_hands',
     category: 'mark4',

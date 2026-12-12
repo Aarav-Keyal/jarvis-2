@@ -2054,3 +2054,165 @@ select.field option {
     height: 220px;
   }
 }
+
+/* ============================================================
+   J.A.R.V.I.S. MARK IV.2 — LIVE MODE & GESTURE CALIBRATION
+   ============================================================ */
+
+.btn-pill.live-pill.active {
+  border-color: rgba(255, 78, 92, 0.72);
+  background: linear-gradient(135deg, rgba(255, 58, 76, 0.24), rgba(245, 184, 65, 0.12));
+  color: #fff;
+  box-shadow: 0 0 18px rgba(255, 68, 88, 0.34);
+}
+
+.live-spin-icon {
+  color: #ff5d6c;
+  animation: livePulseBeat 1.5s ease-in-out infinite;
+}
+
+.live-dot-indicator {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: #ff4757;
+  box-shadow: 0 0 10px #ff4757;
+  transition: transform 0.1s ease-out;
+}
+
+.core-state-pill.live-stage-pill {
+  border-color: rgba(255, 86, 102, 0.55);
+  box-shadow: 0 0 22px rgba(255, 72, 92, 0.24);
+}
+
+.dot.live-dot-badge {
+  background: #ff4757;
+  box-shadow: 0 0 10px #ff4757;
+  animation: livePulseBeat 1.2s ease-in-out infinite;
+}
+
+.mic-eq-bars {
+  display: inline-flex;
+  align-items: center;
+  gap: 2.5px;
+  height: 16px;
+  padding: 0 4px;
+}
+
+.mic-eq-bar {
+  width: 2.5px;
+  min-height: 4px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, var(--accent), #38e8ff);
+  transition: height 0.08s ease-out;
+}
+
+.btn-pill.interrupt-mini-btn {
+  font-size: 10px;
+  padding: 2px 8px;
+  gap: 4px;
+  border-color: rgba(255, 107, 107, 0.5);
+  color: #ffcfcf;
+  background: rgba(255, 71, 87, 0.16);
+}
+
+.dock-btn.live-dock-btn.live-active {
+  background: rgba(255, 71, 87, 0.22);
+  border-color: rgba(255, 71, 87, 0.72);
+  color: #ff7b88;
+  box-shadow: 0 0 16px rgba(255, 71, 87, 0.35);
+}
+
+@keyframes livePulseBeat {
+  0%, 100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.62;
+    transform: scale(1.18);
+  }
+}
+
+.hand-stealth-status.active {
+  color: #f8fafc;
+}
+
+.hand-calib-card {
+  position: fixed;
+  bottom: calc(128px + var(--safe-bottom));
+  left: 16px;
+  z-index: 42;
+  width: 266px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  pointer-events: auto;
+}
+
+.calib-fingers-row {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 6px;
+}
+
+.calib-finger-bar {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 4px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  font-size: 10px;
+  font-weight: 800;
+  color: var(--muted);
+}
+
+.calib-finger-fill {
+  width: 100%;
+  height: 18px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.1);
+  transition: background 0.12s ease, box-shadow 0.12s ease;
+}
+
+.calib-finger-bar.ext {
+  color: #e2e8f0;
+  border-color: rgba(56, 232, 255, 0.45);
+}
+
+.calib-finger-bar.ext .calib-finger-fill {
+  background: linear-gradient(180deg, #38e8ff, var(--accent));
+  box-shadow: 0 0 10px rgba(56, 232, 255, 0.45);
+}
+
+.calib-check-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.calib-check {
+  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 4px 5px;
+  border-radius: 7px;
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--muted);
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.calib-check.ok {
+  color: #34d399;
+  border-color: rgba(52, 211, 153, 0.55);
+  background: rgba(16, 185, 129, 0.14);
+}

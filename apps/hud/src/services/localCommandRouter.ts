@@ -53,7 +53,22 @@ export function matchLocalFastPath(
   const lower = text.toLowerCase();
   if (!text) return { handled: false };
 
-  // 1. UI Mode Switches
+  // 1. UI Mode & J.A.R.V.I.S. LIVE Continuous Voice Triggers
+  if (/^(?:go\s+live|start\s+live(?:\s+mode)?|live\s+mode|continuous\s+conversation|talk\s+live)$/i.test(lower)) {
+    return {
+      handled: true,
+      mark4Action: { action: 'start_live_mode' },
+      reply: 'J.A.R.V.I.S. Live active. Go ahead, Sir.',
+    };
+  }
+  if (/^(?:stop\s+live(?:\s+mode)?|end\s+live(?:\s+mode)?|exit\s+live(?:\s+mode)?|go\s+to\s+standby|sleep\s+jarvis|that(?:'s|\s+is)\s+all(?:\s+for\s+now)?)$/i.test(lower)) {
+    return {
+      handled: true,
+      mark4Action: { action: 'stop_live_mode' },
+      reply: 'Standing by, Sir.',
+    };
+  }
+
   if (/^(?:switch to |go to |open )?(?:text(?:ing)?|chat) mode$/i.test(lower)) {
     return { handled: true, uiModeSwitch: 'texting', reply: 'Switched to Texting mode, Sir.' };
   }

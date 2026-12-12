@@ -783,6 +783,18 @@ export class HolographicSphereEngine {
     this.chromaticPulse = 0.8;
   }
 
+  public brakeRotation(): void {
+    this.handTargetVelY *= 0.15;
+    this.handTargetVelX *= 0.15;
+  }
+
+  public applyPunchShockwave(): void {
+    this.triggerShockwave();
+    this.chromaticPulse = 1.0;
+    this.handScaleOffset = 0.14;
+    this.ringExpandFactor = 0.65;
+  }
+
   public resize(width: number, height: number): void {
     this.width = Math.max(200, Math.round(width));
     this.height = Math.max(200, Math.round(height));

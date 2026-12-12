@@ -19,7 +19,7 @@ import {
   saveStoredConfig,
   STORAGE_KEYS,
 } from './config/defaults';
-import { applyDocumentTheme, PERSONA_MAP } from './config/themes';
+import { applyDocumentTheme, PERSONA_MAP, THEME_IDS } from './config/themes';
 import { audioAnalyzer } from './core/audioAnalyzer';
 import { HolographicSphere } from './core/HolographicSphere';
 import { checkLaptopHealth, executeLaptopAction, fetchLaptopVitals } from './services/laptopAgentClient';
@@ -38,7 +38,7 @@ import {
 import { fetchN8nDashboard, pingN8nCloud, sendJarvisCommand } from './services/n8nClient';
 import { consumeUrlPairing } from './services/pairing';
 import { proactiveCopilot } from './services/proactiveCopilot';
-import { speechController } from './services/speechRecognition';
+import { speechController, type VoiceState } from './services/speechRecognition';
 import {
   captureCameraFrame,
   captureDualCameraFrame,
@@ -58,6 +58,7 @@ import type {
   DrawerTab,
   FocusTimerState,
   HandTelemetryFrame,
+  HoloShaderMode,
   JarvisConfig,
   LaptopVitalsResponse,
   PersonaMode,
@@ -144,6 +145,9 @@ export function App() {
 
   const [busy, setBusy] = useState(false);
   const [wakeEnabled, setWakeEnabled] = useState(false);
+  const [liveMode, setLiveMode] = useState(false);
+  const [voiceState, setVoiceState] = useState<VoiceState>('IDLE');
+  const [followUpSecsLeft, setFollowUpSecsLeft] = useState(0);
   const [recording, setRecording] = useState(false);
   const [micLevel, setMicLevel] = useState(0);
   const [micAlive, setMicAlive] = useState(false);
@@ -187,8 +191,14 @@ export function App() {
   configRef.current = config;
   const uiModeRef = useRef(uiMode);
   uiModeRef.current = uiMode;
+  const themeRef = useRef(theme);
+  themeRef.current = theme;
   const personaRef = useRef(persona);
   personaRef.current = persona;
+  const liveModeRef = useRef(liveMode);
+  liveModeRef.current = liveMode;
+  const voiceStateRef = useRef<VoiceState>(voiceState);
+  voiceStateRef.current = voiceState;
   const laptopOnlineRef = useRef(laptopOnline);
   laptopOnlineRef.current = laptopOnline;
   const busyRef = useRef(busy);
@@ -206,6 +216,16 @@ export function App() {
   const replyDimTimerRef = useRef<number | null>(null);
   const fileInputTriggerRef = useRef<(() => void) | null>(null);
   const captureAirDrawRef = useRef<(() => VisualCapture | null) | null>(null);
+  const toggleLiveModeRef = useRef<(force?: boolean) => Promise<void>>(async () => {});
+  const gestureCooldownRef = useRef({
+    fistResetAt: 0,
+    okConfirmAt: 0,
+    thumbsUpAt: 0,
+    peaceAt: 0,
+    punchAt: 0,
+    sliceAt: 0,
+    shaderIdx: 0,
+  });
 
   const presentVoiceReply = useCallback((text: string | null) => {
     if (replyDimTimerRef.current !== null) {
@@ -322,6 +342,7 @@ export function App() {
   const speakResponse = useCallback(async (text: string) => {
     if (!text.trim() || !configRef.current.autoSpeak) {
       setCoreState('idle');
+      speechController.setBusy(false);
       return;
     }
     setCoreState('speaking');
@@ -561,8 +582,133 @@ export function App() {
         onFrame: (frame) => {
           setHandTelemetry(frame);
           const holoOpen = widgetsRef.current.some((w) => w.id === 'holo_lab' && w.open);
+          const nowMs = performance.now();
+          const cd = gestureCooldownRef.current;
 
-          if (frame.gesture === 'FREE_ORBIT' || frame.gesture === 'PINCH_GRAB') {
+          // 1. Punch Impulse (Kinetic FIST shockwave toward camera / side movement)
+          if (frame.punchImpulse && nowMs - cd.punchAt > 750) {
+            cd.punchAt = nowMs;
+            audioAnalyzer.playChime(320, 0.16, 0.1);
+            setShockwaveKey((k) => k + 1);
+            window.dispatchEvent(new CustomEvent('jarvis:sphere-punch'));
+            pushToast('💥 Punch Impulse — Kinetic Shockwave!', 'ok');
+          }
+
+          // 2. Two-Hand Pull/Push -> Explode Hologram / Expand Outer Rings
+          if (frame.gesture === 'TWO_HAND_EXPLODE' && frame.explodeValue !== null) {
+            const val = frame.explodeValue;
+            if (holoOpen) {
+              setWidgets((prev) =>
+                prev.map((w) =>
+                  w.id === 'holo_lab' ? { ...w, payload: { ...w.payload, explode: val } } : w
+                )
+              );
+            } else {
+              window.dispatchEvent(
+                new CustomEvent('jarvis:sphere-spin', {
+                  detail: { dx: 0, dy: 0, ringExpand: val },
+                })
+              );
+            }
+            return;
+          }
+
+          // 3. FIST (Rock / Punch) -> Kinetic Brake + Hold > 350ms Reassemble
+          if (frame.gesture === 'FIST') {
+            window.dispatchEvent(new CustomEvent('jarvis:sphere-brake'));
+            if (frame.holdDurationMs > 350 && nowMs - cd.fistResetAt > 1100) {
+              cd.fistResetAt = nowMs;
+              audioAnalyzer.playChime(740, 0.1, 0.06);
+              setShockwaveKey((k) => k + 1);
+              window.dispatchEvent(new CustomEvent('jarvis:sphere-reset'));
+              if (holoOpen) {
+                setWidgets((prev) =>
+                  prev.map((w) =>
+                    w.id === 'holo_lab' ? { ...w, payload: { ...w.payload, explode: 0 } } : w
+                  )
+                );
+              }
+              pushToast('✊ Fist Lock — Reassembled & Upright');
+            }
+            return;
+          }
+
+          // 4. Open-Palm Horizontal Swipe -> Minimize / Cycle Holo Model
+          if (frame.gesture === 'PALM_FLICK') {
+            audioAnalyzer.playChime(980, 0.07, 0.05);
+            if (holoOpen) {
+              window.dispatchEvent(new CustomEvent('jarvis:holo-cycle'));
+            } else {
+              const topmost = [...widgetsRef.current]
+                .filter((w) => w.open && !w.minimized)
+                .sort((a, b) => b.zIndex - a.zIndex)[0];
+              if (topmost) toggleMinimizeWidget(topmost.id);
+            }
+            return;
+          }
+
+          // 5. OK / Good Sign Hold > 550ms -> Stark Confirm Pulse + Precision 2.2x Orbit
+          if (frame.gesture === 'OK_SIGN' && frame.holdDurationMs > 550 && nowMs - cd.okConfirmAt > 1500) {
+            cd.okConfirmAt = nowMs;
+            audioAnalyzer.playChime(1040, 0.1, 0.08);
+            setShockwaveKey((k) => k + 1);
+            pushToast('✓ GOOD / CONFIRMED', 'ok');
+          }
+
+          // 6. Thumbs Up Hold > 450ms -> Toggle Spotify Play/Pause or Acknowledge
+          if (frame.gesture === 'THUMBS_UP' && frame.holdDurationMs > 450 && nowMs - cd.thumbsUpAt > 1700) {
+            cd.thumbsUpAt = nowMs;
+            audioAnalyzer.playChime(880, 0.09, 0.07);
+            setShockwaveKey((k) => k + 1);
+            if (laptopOnlineRef.current && configRef.current.localAgent) {
+              void executeLaptopAction(configRef.current, {
+                tool_name: 'laptop_spotify_control',
+                parameters: { action: 'play_pause' },
+              }).catch(() => {});
+              pushToast('👍 Acknowledged — Spotify Play/Pause Toggled', 'ok');
+            } else {
+              pushToast('👍 Acknowledged', 'ok');
+            }
+            return;
+          }
+
+          // 7. Peace Sign Hold > 500ms -> Cycle Holo Lab Shader or 3D Sphere Theme
+          if (frame.gesture === 'PEACE_SIGN' && frame.holdDurationMs > 500 && nowMs - cd.peaceAt > 1500) {
+            cd.peaceAt = nowMs;
+            audioAnalyzer.playChime(920, 0.08, 0.06);
+            if (holoOpen) {
+              const shaders: HoloShaderMode[] = ['hologram', 'wireframe', 'xray', 'thermal'];
+              cd.shaderIdx = (cd.shaderIdx + 1) % shaders.length;
+              const nextShader = shaders[cd.shaderIdx]!;
+              updateHoloPayload({ shader: nextShader });
+              pushToast(`✌ Optics Shader: ${nextShader.toUpperCase()}`);
+            } else {
+              const idx = THEME_IDS.indexOf(themeRef.current);
+              const nextTheme = THEME_IDS[(idx + 1) % THEME_IDS.length]!;
+              selectThemeManual(nextTheme, true);
+            }
+            return;
+          }
+
+          // 8. Index Point -> Laser Cross-Section Slicer when Holo Lab open & Air-Draw off
+          if (
+            frame.gesture === 'INDEX_POINT' &&
+            holoOpen &&
+            !airDrawModeRef.current &&
+            nowMs - cd.sliceAt > 75
+          ) {
+            cd.sliceAt = nowMs;
+            const sliceHeight = Number(((0.5 - frame.pointer.y) * 2.4).toFixed(2));
+            updateHoloPayload({ sliceEnabled: true, sliceHeight });
+            return;
+          }
+
+          // 9. OPEN_PALM (Paper) / OK_SIGN / PINCH_GRAB -> Smooth 3D Orbit & Depth Zoom
+          if (
+            frame.gesture === 'OPEN_PALM' ||
+            frame.gesture === 'OK_SIGN' ||
+            frame.gesture === 'PINCH_GRAB'
+          ) {
             if (
               Math.abs(frame.handDelta.dx) > 0 ||
               Math.abs(frame.handDelta.dy) > 0 ||
@@ -584,42 +730,6 @@ export function App() {
                 );
               }
             }
-          } else if (frame.gesture === 'TWO_HAND_EXPLODE' && frame.explodeValue !== null) {
-            const val = frame.explodeValue;
-            if (holoOpen) {
-              setWidgets((prev) =>
-                prev.map((w) =>
-                  w.id === 'holo_lab' ? { ...w, payload: { ...w.payload, explode: val } } : w
-                )
-              );
-            } else {
-              window.dispatchEvent(
-                new CustomEvent('jarvis:sphere-spin', {
-                  detail: { dx: 0, dy: 0, ringExpand: val },
-                })
-              );
-            }
-          } else if (frame.gesture === 'FIST_REASSEMBLE') {
-            audioAnalyzer.playChime(740, 0.1, 0.06);
-            setShockwaveKey((k) => k + 1);
-            window.dispatchEvent(new CustomEvent('jarvis:sphere-reset'));
-            if (holoOpen) {
-              setWidgets((prev) =>
-                prev.map((w) =>
-                  w.id === 'holo_lab' ? { ...w, payload: { ...w.payload, explode: 0 } } : w
-                )
-              );
-            }
-          } else if (frame.gesture === 'PALM_FLICK') {
-            audioAnalyzer.playChime(980, 0.07, 0.05);
-            if (holoOpen) {
-              window.dispatchEvent(new CustomEvent('jarvis:holo-cycle'));
-            } else {
-              const topmost = [...widgetsRef.current]
-                .filter((w) => w.open && !w.minimized)
-                .sort((a, b) => b.zIndex - a.zIndex)[0];
-              if (topmost) toggleMinimizeWidget(topmost.id);
-            }
           }
         },
       });
@@ -636,7 +746,7 @@ export function App() {
         );
       }
     },
-    [pushToast, toggleMinimizeWidget]
+    [pushToast, selectThemeManual, toggleMinimizeWidget, updateHoloPayload]
   );
 
   useEffect(() => {
@@ -726,6 +836,18 @@ export function App() {
       if (action === 'swap_cameras') {
         cameraManager.swapFrontAndSide();
         pushToast('Swapped Front / Side Camera roles', 'ok');
+        return;
+      }
+      if (action === 'start_live_mode') {
+        void toggleLiveModeRef.current(true);
+        return;
+      }
+      if (action === 'stop_live_mode') {
+        setLiveMode(false);
+        liveModeRef.current = false;
+        if (speechController.isLiveMode()) {
+          void speechController.setLiveEnabled(false, speechCallbacks.current);
+        }
         return;
       }
 
@@ -890,8 +1012,10 @@ export function App() {
             setFollowups([]);
           }
 
-          if (uiModeRef.current === 'speaking') {
+          if (uiModeRef.current === 'speaking' || liveModeRef.current) {
             await speakResponse(finalReply);
+          } else {
+            speechController.setBusy(false);
           }
           return;
         }
@@ -935,7 +1059,7 @@ export function App() {
         const data = await sendJarvisCommand(cfg, {
           text: cmd,
           source: 'jarvis_app',
-          ui_mode: uiModeRef.current,
+          ui_mode: liveModeRef.current ? 'live' : uiModeRef.current,
           persona_mode: personaRef.current,
           device_id: deviceId,
           ...(visual
@@ -1047,7 +1171,7 @@ export function App() {
           void triggerVisionStudioRemote(cfg, 'show_reply', { reply: finalSpoken });
         }
 
-        if (uiModeRef.current === 'speaking') {
+        if (uiModeRef.current === 'speaking' || liveModeRef.current) {
           await speakResponse(finalSpoken);
         } else {
           setCoreState('idle');
@@ -1073,6 +1197,9 @@ export function App() {
           queuedOffline: queued,
         });
         presentVoiceReply(errMsg);
+        if (liveModeRef.current) {
+          await speakResponse(errMsg);
+        }
       } finally {
         setBusy(false);
         speechController.setBusy(false);
@@ -1122,21 +1249,34 @@ export function App() {
   }, [pingSystems, refreshVitals, pushToast, sendCommand]);
 
   const speechCallbacks = useRef({
-    onListeningChange: (listening: boolean, mode: 'ptt' | 'wake-idle' | 'wake-armed') => {
-      setRecording(listening);
-      if (listening) {
+    onStateChange: (nextState: VoiceState, secsLeft: number) => {
+      setVoiceState(nextState);
+      setFollowUpSecsLeft(secsLeft);
+      setRecording(nextState === 'ACTIVE_LISTEN' || nextState === 'LIVE_LISTEN');
+
+      if (nextState === 'LIVE_LISTEN' || nextState === 'ACTIVE_LISTEN') {
         setCoreState('listening');
-        setCoreSubOverride(mode === 'wake-armed' ? 'LISTENING FOR COMMAND...' : null);
-      } else if (coreStateRef.current === 'listening') {
-        setCoreState('idle');
+        if (nextState !== 'ACTIVE_LISTEN') {
+          setCoreSubOverride(null);
+        }
+      } else if (nextState === 'PROCESSING') {
+        setCoreState('thinking');
         setCoreSubOverride(null);
+      } else if (nextState === 'SPEAKING') {
+        setCoreState('speaking');
+        setCoreSubOverride(null);
+      } else {
+        setCoreSubOverride(null);
+        if (!busyRef.current && coreStateRef.current !== 'alert') {
+          setCoreState('idle');
+        }
       }
     },
     onInterim: (heard: string) => {
-      setVoiceTranscript(`Hearing: "${heard}"`);
+      setVoiceTranscript(heard ? `Hearing: "${heard}"` : '');
     },
     onWakePhrase: async (_remainderCommand: string) => {},
-    onCommand: (_command: string) => {},
+    onCommand: (_command: string, _source: 'live' | 'voice') => {},
     onError: (_msg: string) => {},
     onMicHealth: (level: number, alive: boolean) => {
       setMicLevel(level);
@@ -1147,18 +1287,17 @@ export function App() {
   speechCallbacks.current.onWakePhrase = async (remainderCommand: string) => {
     voiceEngine.stop();
     setShockwaveKey((k) => k + 1);
-    audioAnalyzer.playChime(780, 0.12, 0.08);
+    audioAnalyzer.playChime(780, 0.11, 0.08);
     if (remainderCommand.length >= 2) {
       await sendCommand(remainderCommand);
     } else {
+      // Bare "Jarvis": DO NOT call n8n or speak "Yes Sir"! Chime + 10s ACTIVE_LISTEN window
       setCoreState('listening');
       setCoreSubOverride('LISTENING FOR COMMAND...');
       setVoiceTranscript("Heard 'Jarvis' — listening...");
-      await voiceEngine.playWakeGreeting(configRef.current, laptopOnlineRef.current);
-      setCoreSubOverride('GO AHEAD, SIR');
     }
   };
-  speechCallbacks.current.onCommand = (command: string) => {
+  speechCallbacks.current.onCommand = (command: string, _source: 'live' | 'voice') => {
     void sendCommand(command);
   };
   speechCallbacks.current.onError = (msg: string) => {
@@ -1169,17 +1308,83 @@ export function App() {
     setMicAlive(alive);
   };
 
+  const handleInterruptAndListen = useCallback(async () => {
+    voiceEngine.stop();
+    audioAnalyzer.ensureContext();
+    audioAnalyzer.playChime(820, 0.08, 0.07);
+    setShockwaveKey((k) => k + 1);
+    setCoreState('listening');
+    setCoreSubOverride('LISTENING...');
+    await speechController.interruptAndListen(speechCallbacks.current);
+  }, []);
+
+  const handleToggleLive = useCallback(
+    async (force?: boolean) => {
+      audioAnalyzer.ensureContext();
+      const target = typeof force === 'boolean' ? force : !liveModeRef.current;
+      if (target) {
+        if (liveModeRef.current && speechController.isLiveMode()) return;
+        selectUiMode('speaking');
+        voiceEngine.stop();
+        const started = await speechController.setLiveEnabled(true, speechCallbacks.current);
+        setLiveMode(started);
+        liveModeRef.current = started;
+        if (started) {
+          audioAnalyzer.playChime(740, 0.09, 0.08);
+          window.setTimeout(() => audioAnalyzer.playChime(980, 0.12, 0.07), 90);
+          setShockwaveKey((k) => k + 1);
+          pushToast('J.A.R.V.I.S. LIVE — Continuous Conversation Online', 'ok');
+        }
+      } else {
+        voiceEngine.stop();
+        await speechController.setLiveEnabled(false, speechCallbacks.current);
+        setLiveMode(false);
+        liveModeRef.current = false;
+        setCoreSubOverride(null);
+        setCoreState('idle');
+        pushToast(wakeEnabled ? 'Live Mode Ended — Wake Standby' : 'Live Mode Ended');
+      }
+    },
+    [pushToast, selectUiMode, wakeEnabled]
+  );
+  toggleLiveModeRef.current = handleToggleLive;
+
+  // Spacebar Barge-In / Interrupt while J.A.R.V.I.S. is speaking
+  useEffect(() => {
+    const onKeyDown = (e: globalThis.KeyboardEvent) => {
+      if (e.code !== 'Space') return;
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName?.toUpperCase();
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target?.isContentEditable) {
+        return;
+      }
+      if (
+        (coreStateRef.current === 'speaking' || voiceStateRef.current === 'SPEAKING') &&
+        (liveModeRef.current || speechController.isWakeEnabled())
+      ) {
+        e.preventDefault();
+        void handleInterruptAndListen();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [handleInterruptAndListen]);
+
   const handleMicTap = useCallback(async () => {
     if (coreStateRef.current === 'speaking') {
-      voiceEngine.stop();
-      setCoreState('idle');
+      if (liveModeRef.current || speechController.isWakeEnabled()) {
+        await handleInterruptAndListen();
+      } else {
+        voiceEngine.stop();
+        setCoreState('idle');
+      }
       return;
     }
     audioAnalyzer.ensureContext();
     audioAnalyzer.playChime(660, 0.09, 0.08);
     setShockwaveKey((k) => k + 1);
     await speechController.togglePushToTalk(speechCallbacks.current);
-  }, []);
+  }, [handleInterruptAndListen]);
 
   const handleToggleWake = useCallback(async () => {
     audioAnalyzer.ensureContext();
@@ -1301,6 +1506,9 @@ export function App() {
         case 'toggle_wake':
           void handleToggleWake();
           break;
+        case 'live':
+          void handleToggleLive();
+          break;
         case 'close_widgets':
           closeAllWidgets();
           pushToast('Zen Mode — all floating widgets closed');
@@ -1327,6 +1535,7 @@ export function App() {
       handleCameraVision,
       handleOpenDrawer,
       handleScanScreen,
+      handleToggleLive,
       handleToggleWake,
       openWidget,
       pushToast,
@@ -1425,6 +1634,8 @@ export function App() {
           activeTheme={theme}
           uiMode={uiMode}
           wakeEnabled={wakeEnabled}
+          liveMode={liveMode}
+          voiceState={voiceState}
           micLevel={micLevel}
           micAlive={micAlive}
           timerText={timerBtnText}
@@ -1433,6 +1644,7 @@ export function App() {
           onSelectTheme={(t) => selectThemeManual(t, true)}
           onSelectUiMode={selectUiMode}
           onToggleWake={() => void handleToggleWake()}
+          onToggleLive={() => void handleToggleLive()}
           onOpenFeatures={() => setFeaturesOpen(true)}
           onToggleTimer={() => {
             if (timerWidgetOpen) {
@@ -1453,6 +1665,10 @@ export function App() {
             visible={uiMode === 'speaking'}
             coreState={coreState}
             wakeEnabled={wakeEnabled}
+            liveMode={liveMode}
+            voiceState={voiceState}
+            followUpSecsLeft={followUpSecsLeft}
+            micLevel={micLevel}
             statusSubOverride={coreSubOverride}
             hudTag={hudTag}
             replyText={voiceReply}
@@ -1462,6 +1678,7 @@ export function App() {
             appsUsed={voiceApps}
             execMs={voiceExecMs}
             ttsTier={ttsTier}
+            onInterrupt={() => void handleInterruptAndListen()}
           />
 
           <TextingStage
@@ -1495,6 +1712,7 @@ export function App() {
           prompt={prompt}
           busy={busy}
           recording={recording}
+          liveMode={liveMode}
           onPromptChange={setPrompt}
           onSend={() => {
             const text = prompt.trim();
@@ -1505,6 +1723,7 @@ export function App() {
           onCameraVision={() => void handleCameraVision()}
           onUploadPhoto={(file) => void handleUploadPhoto(file)}
           onMicTap={() => void handleMicTap()}
+          onToggleLive={() => void handleToggleLive()}
           fileInputTriggerRef={fileInputTriggerRef}
         />
 

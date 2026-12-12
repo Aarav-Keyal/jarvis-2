@@ -8,7 +8,7 @@ export type PersonaMode =
   | 'architect'
   | 'focus';
 
-export type UiMode = 'speaking' | 'texting';
+export type UiMode = 'speaking' | 'texting' | 'live';
 
 export type CoreState = 'idle' | 'listening' | 'thinking' | 'speaking' | 'alert';
 
@@ -52,12 +52,15 @@ export type ForgePresetId =
 
 export type HandGestureType =
   | 'NONE'
-  | 'FREE_ORBIT'
+  | 'OPEN_PALM'
+  | 'FIST'
+  | 'PUNCH_IMPULSE'
+  | 'OK_SIGN'
   | 'PINCH_GRAB'
+  | 'PEACE_SIGN'
+  | 'THUMBS_UP'
+  | 'INDEX_POINT'
   | 'TWO_HAND_EXPLODE'
-  | 'FIST_REASSEMBLE'
-  | 'AIR_DRAW'
-  | 'PEACE_LIFT'
   | 'PALM_FLICK';
 
 export type CameraCaptureMode = 'both' | 'front' | 'side';
@@ -86,7 +89,9 @@ export type Mark4UiAction =
   | 'open_widget_ar_telemetry'
   | 'toggle_visor_hud'
   | 'set_camera_mode'
-  | 'swap_cameras';
+  | 'swap_cameras'
+  | 'start_live_mode'
+  | 'stop_live_mode';
 
 export interface HandLandmarkPoint {
   x: number;
@@ -94,11 +99,25 @@ export interface HandLandmarkPoint {
   z: number;
 }
 
+export interface FingerTelemetry {
+  thumb: boolean;
+  index: boolean;
+  middle: boolean;
+  ring: boolean;
+  pinky: boolean;
+}
+
 export interface HandTelemetryFrame {
   handsCount: number;
   dualActive: boolean;
   activeCameraRole: 'front' | 'side' | 'both' | 'none';
   gesture: HandGestureType;
+  rawGesture: HandGestureType;
+  punchImpulse: boolean;
+  holdDurationMs: number;
+  palmScale: number;
+  pinchRatio: number;
+  fingersExtended: FingerTelemetry;
   handDelta: { dx: number; dy: number };
   pinchDelta: { dx: number; dy: number };
   depthDelta: number;
