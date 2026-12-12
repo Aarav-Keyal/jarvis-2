@@ -1,0 +1,238 @@
+export type ThemeId = 'gold' | 'emerald' | 'cyan' | 'violet' | 'crimson';
+
+export type PersonaMode =
+  | 'auto'
+  | 'executive'
+  | 'math'
+  | 'exam_hack'
+  | 'architect'
+  | 'focus';
+
+export type UiMode = 'speaking' | 'texting';
+
+export type CoreState = 'idle' | 'listening' | 'thinking' | 'speaking' | 'alert';
+
+export type DrawerTab = 'vault' | 'radar' | 'audit' | 'laptop';
+
+export type TtsTier = 'elevenlabs-local' | 'n8n-tts' | 'browser-british' | 'none';
+
+export type WidgetId =
+  | 'calculator'
+  | 'webcam'
+  | 'timer'
+  | 'stopwatch'
+  | 'music'
+  | 'vitals'
+  | 'scratchpad'
+  | 'converter'
+  | 'periodic_table'
+  | 'grapher'
+  | 'whiteboard'
+  | 'clock';
+
+export interface WidgetState {
+  id: WidgetId;
+  open: boolean;
+  minimized: boolean;
+  x?: number;
+  y?: number;
+  zIndex: number;
+  payload?: Record<string, unknown>;
+}
+
+export interface JarvisConfig {
+  n8nBase: string;
+  token: string;
+  localAgent: string;
+  visionRelay: string;
+  autoSpeak: boolean;
+  voiceId: string;
+}
+
+export interface VisualCapture {
+  base64: string;
+  mime: string;
+  source: 'camera' | 'screen';
+  width?: number;
+  height?: number;
+  capturedVia?: string;
+}
+
+export interface AppUsageItem {
+  name: string;
+  status?: string;
+  detail?: string;
+}
+
+export interface GuardianAuditDecision {
+  decision?: string;
+  reason?: string;
+  risk_level?: string;
+}
+
+export interface LocalActionPayload {
+  tool_name: string;
+  parameters?: Record<string, unknown>;
+  owner_command?: string;
+}
+
+export interface JarvisAppRequest {
+  text: string;
+  source: 'jarvis_app';
+  ui_mode: UiMode;
+  persona_mode: PersonaMode;
+  device_id: string;
+  image_base64?: string;
+  image_mime?: string;
+  image_source?: 'camera' | 'screen';
+}
+
+export interface JarvisAppResponse {
+  ok?: boolean;
+  reply?: string;
+  output?: string;
+  spoken_text?: string;
+  mood_theme?: ThemeId;
+  hud_mode_tag?: string;
+  mode?: string;
+  status?: string;
+  ui_switch?: UiMode;
+  ui_action?: string;
+  widget_payload?: Record<string, unknown>;
+  timer_seconds?: number;
+  timer_label?: string;
+  local_action?: LocalActionPayload;
+  file_url?: string;
+  apps_used?: AppUsageItem[];
+  guardian?: GuardianAuditDecision;
+  execution_ms?: number;
+  suggested_followups?: string[];
+}
+
+export interface JarvisPingResponse {
+  ok: boolean;
+  mode?: string;
+  lockdown?: boolean;
+  version?: string;
+  session_mins_left?: number;
+}
+
+export interface CloudNote {
+  id?: string;
+  title: string;
+  category: string;
+  content: string;
+  due_date?: string;
+  status: 'active' | 'done';
+  updated_at?: string;
+}
+
+export interface MilestoneItem {
+  label: string;
+  date: string;
+  tag: string;
+  days_left: number;
+}
+
+export interface AuditEntry {
+  tool_name?: string;
+  target_system: string;
+  command: string;
+  decision: string;
+  timestamp: string;
+}
+
+export interface DashboardResponse {
+  ok: boolean;
+  mode?: string;
+  session_mins_left?: number;
+  notes?: CloudNote[];
+  milestones?: MilestoneItem[];
+  audit?: AuditEntry[];
+}
+
+export interface LaptopHealthResponse {
+  ok: boolean;
+  version?: string;
+  service?: string;
+  active_elevenlabs_keys?: number;
+  exhausted_elevenlabs_keys?: number;
+  vision_studio_online?: boolean;
+}
+
+export interface LaptopVitalsResponse {
+  ok: boolean;
+  version?: string;
+  cpu: number;
+  ram: number;
+  disk: number;
+  battery: number | null;
+  plugged: boolean;
+  active_window: string;
+  uptime_mins: number;
+  active_elevenlabs_keys?: number;
+  vision_studio_live?: boolean;
+}
+
+export interface NowPlayingResponse {
+  ok: boolean;
+  spotify_running: boolean;
+  playing: boolean;
+  artist: string;
+  title: string;
+  raw_title?: string;
+}
+
+export interface VisionRelayHealth {
+  ok: boolean;
+  camera_live?: boolean;
+  last_frame_age_ms?: number | null;
+  has_cached_frame?: boolean;
+  connected_clients?: number;
+  version?: string;
+}
+
+export interface ChatMessage {
+  id: string;
+  role: 'user' | 'jarvis';
+  text: string;
+  createdAt: number;
+  persona?: PersonaMode;
+  previewDataUrl?: string;
+  fileUrl?: string;
+  apps?: AppUsageItem[];
+  guardian?: GuardianAuditDecision;
+  execMs?: number;
+  hudTag?: string;
+  queuedOffline?: boolean;
+}
+
+export interface FocusTimerState {
+  total: number;
+  remaining: number;
+  running: boolean;
+  label: string;
+  open: boolean;
+}
+
+export interface AudioTelemetryFrame {
+  bass: number;
+  mid: number;
+  high: number;
+  level: number;
+  active: boolean;
+  source: 'none' | 'mic' | 'tts';
+}
+
+export interface PairingPayload {
+  token?: string;
+  n8n?: string;
+  local?: string;
+  vision?: string;
+}
+
+export interface ToastItem {
+  id: string;
+  message: string;
+  tone?: 'info' | 'ok' | 'warn' | 'err';
+}

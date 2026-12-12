@@ -1,0 +1,45 @@
+# Dependencies & Build Outputs
+node_modules/
+apps/hud/node_modules/
+apps/hud/dist/
+dist/
+
+# Python
+__pycache__/
+**/__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.venv/
+venv/
+
+# Secrets & Local Credentials (NEVER COMMIT)
+.env
+**/.env
+.env.local
+.env.*.local
+elevenlabs_keys.txt
+**/elevenlabs_keys.txt
+services/laptop_agent/wake_greeting.mp3
+**/wake_greeting.mp3
+
+# Android Signing & Build Artifacts
+*.keystore
+*.jks
+*.apk
+*.aab
+apps/hud/android/.gradle/
+apps/hud/android/build/
+apps/hud/android/app/build/
+apps/hud/android/captures/
+apps/hud/android/local.properties
+apps/hud/android/app/src/main/assets/public/
+
+# Backups & OS Metadata
+*.bak
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Legacy reference folder (keep local only)
+JARVIS_2.0_Mark_II/

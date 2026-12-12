@@ -1,0 +1,43 @@
+{
+  "name": "@jarvis2/hud",
+  "version": "2.0.0",
+  "private": true,
+  "type": "module",
+  "description": "J.A.R.V.I.S. 2.0 (Mark II) Flagship Neural HUD — Three.js 3D Holographic Sphere, iPadOS PWA & Capacitor Android",
+  "scripts": {
+    "dev": "vite --port 5173",
+    "build": "vite build",
+    "build:cloud": "vite build --mode cloud",
+    "preview": "vite preview --port 4173",
+    "typecheck": "tsc --noEmit",
+    "cap:sync": "npm run build && npx cap sync android"
+  },
+  "dependencies": {
+    "@capacitor-community/speech-recognition": "^6.0.1",
+    "@capacitor/android": "^6.2.4",
+    "@capacitor/core": "^6.2.4",
+    "katex": "^0.16.11",
+    "lucide-react": "^1.91.0",
+    "qrcode": "^1.5.4",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-markdown": "^10.1.0",
+    "rehype-katex": "^7.0.1",
+    "remark-gfm": "^4.0.1",
+    "remark-math": "^6.0.0",
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^6.2.4",
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/katex": "^0.16.7",
+    "@types/qrcode": "^1.5.5",
+    "@types/react": "^19.1.2",
+    "@types/react-dom": "^19.1.2",
+    "@types/three": "^0.187.0",
+    "@vitejs/plugin-react": "^4.5.2",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^5.8.3",
+    "vite": "^6.3.5"
+  }
+}

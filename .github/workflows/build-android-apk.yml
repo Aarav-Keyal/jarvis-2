@@ -1,0 +1,99 @@
+name: Build J.A.R.V.I.S. 2.0 Android APK
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - 'v*'
+    paths:
+      - 'apps/hud/**'
+      - '.github/workflows/build-android-apk.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-apk
+  cancel-in-progress: true
+
+jobs:
+  build-apk:
+    name: Compile JARVIS-2.0-Mark-II.apk
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: apps/hud/package-lock.json
+
+      - name: Setup Java 17 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Cache Gradle packages
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('apps/hud/android/**/*.gradle*', 'apps/hud/android/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: |
+            gradle-${{ runner.os }}-
+
+      - name: Install HUD dependencies
+        working-directory: apps/hud
+        run: npm ci
+
+      - name: TypeScript verification
+        working-directory: apps/hud
+        run: npm run typecheck
+
+      - name: Build web bundle & sync Capacitor Android
+        working-directory: apps/hud
+        run: npm run cap:sync
+
+      - name: Build Debug APK
+        working-directory: apps/hud/android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+
+      - name: Package JARVIS-2.0-Mark-II.apk
+        run: |
+          mkdir -p release-apk
+          cp apps/hud/android/app/build/outputs/apk/debug/app-debug.apk release-apk/JARVIS-2.0-Mark-II.apk
+
+      - name: Upload APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: JARVIS-2.0-Mark-II-APK
+          path: release-apk/JARVIS-2.0-Mark-II.apk
+          retention-days: 90
+
+      - name: Publish Downloadable GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || 'mark-ii-latest' }}
+          name: J.A.R.V.I.S. 2.0 (Mark II) — Android APK
+          body: |
+            Automated build of **J.A.R.V.I.S. 2.0 (Mark II)** Android APK (`com.aaravkeyal.jarvis2`).
+
+            ### Installation
+            1. Download `JARVIS-2.0-Mark-II.apk` below on your Android device.
+            2. Allow installing from your browser/Files app if prompted.
+            3. Open J.A.R.V.I.S. 2.0, grant Microphone & Camera permissions, and enter your `X-Jarvis-Token` (or paste your 1-Tap Pairing Link).
+          files: release-apk/JARVIS-2.0-Mark-II.apk
+          prerelease: ${{ !startsWith(github.ref, 'refs/tags/v') }}
