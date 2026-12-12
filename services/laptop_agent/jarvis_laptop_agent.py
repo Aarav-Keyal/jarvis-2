@@ -25,6 +25,7 @@ from PIL import Image
 from pydantic import BaseModel
 
 from browser_engine import handle_browser_automate, handle_youtube_play
+from dual_camera_engine import capture_camera_payload, list_cameras
 from desktop_automation import (
     adjust_brightness,
     auth_headers,
@@ -474,43 +475,33 @@ def capture_screen_b64(max_width: int = 1280) -> str:
 
 
 def capture_webcam_b64(max_width: int = 960) -> str:
-    relay = get_vision_relay_url()
-    try:
-        r = requests.get(
-            f"{relay}/api/latest-frame",
-            headers=auth_headers(),
-            timeout=1.5,
-        )
-        if r.status_code == 200:
-            data = r.json()
-            if data.get("ok") and data.get("image_base64"):
-                return data["image_base64"]
-    except Exception:
-        pass
+    b64, _, _ = capture_webcam_bundle("front", None, None, max_width=max_width)
+    return b64
 
-    cap = cv2.VideoCapture(0, cv2.CAP_DSHOW)
-    if not cap.isOpened():
-        cap = cv2.VideoCapture(0)
-    if not cap.isOpened():
-        raise HTTPException(status_code=500, detail="Webcam could not be opened.")
+
+def capture_webcam_bundle(
+    mode: str = "both",
+    front_index: Optional[int] = None,
+    side_index: Optional[int] = None,
+    max_width: int = 960,
+) -> tuple[str, str, List[Dict[str, Any]]]:
     try:
-        frame = None
-        for _ in range(7):
-            ok, f = cap.read()
-            if ok:
-                frame = f
-            time.sleep(0.05)
-        if frame is None:
-            raise HTTPException(status_code=500, detail="Failed to grab webcam frame.")
-        h, w = frame.shape[:2]
-        if w > max_width:
-            frame = cv2.resize(frame, (max_width, int(h * (max_width / w))))
-        ok, enc = cv2.imencode(".jpg", frame, [int(cv2.IMWRITE_JPEG_QUALITY), 84])
-        if not ok:
-            raise HTTPException(status_code=500, detail="Failed to encode webcam JPEG.")
-        return base64.b64encode(enc.tobytes()).decode("ascii")
-    finally:
-        cap.release()
+        return capture_camera_payload(mode=mode, front_index=front_index, side_index=side_index)
+    except Exception:
+        relay = get_vision_relay_url()
+        try:
+            r = requests.get(
+                f"{relay}/api/latest-frame",
+                headers=auth_headers(),
+                timeout=1.5,
+            )
+            if r.status_code == 200:
+                data = r.json()
+                if data.get("ok") and data.get("image_base64"):
+                    return data["image_base64"], "camera", []
+        except Exception:
+            pass
+        raise HTTPException(status_code=500, detail="Webcam could not be opened.")
 
 
 # ============================================================
@@ -635,13 +626,24 @@ def execute_action(
             "image_source": "screen",
         }
     if tool == "laptop_capture_camera":
+        cam_mode = str(params.get("mode", "both")).lower()
+        fi = int(params["front_index"]) if params.get("front_index") is not None else None
+        si = int(params["side_index"]) if params.get("side_index") is not None else None
+        b64, src, used = capture_webcam_bundle(mode=cam_mode, front_index=fi, side_index=si)
         return {
             "ok": True,
-            "image_base64": capture_webcam_b64(),
+            "image_base64": b64,
             "image_mime": "image/jpeg",
-            "image_source": "camera",
+            "image_source": src,
+            "cameras": used,
         }
     raise HTTPException(status_code=400, detail=f"Unknown tool: {tool}")
+
+
+@app.get("/api/cameras")
+def api_list_cameras() -> Dict[str, Any]:
+    cams = list_cameras()
+    return {"ok": True, "cameras": cams}
 
 
 @app.post("/api/screen")
@@ -655,14 +657,24 @@ def api_screen(x_jarvis_pc_token: Optional[str] = Header(default=None)) -> Dict[
     }
 
 
+@app.get("/api/camera")
 @app.post("/api/camera")
-def api_camera(x_jarvis_pc_token: Optional[str] = Header(default=None)) -> Dict[str, Any]:
+def api_camera(
+    mode: str = "both",
+    front_index: Optional[int] = None,
+    side_index: Optional[int] = None,
+    x_jarvis_pc_token: Optional[str] = Header(default=None),
+) -> Dict[str, Any]:
     verify_token(x_jarvis_pc_token)
+    b64, src, used = capture_webcam_bundle(
+        mode=mode, front_index=front_index, side_index=side_index
+    )
     return {
         "ok": True,
-        "image_base64": capture_webcam_b64(),
+        "image_base64": b64,
         "image_mime": "image/jpeg",
-        "image_source": "camera",
+        "image_source": src,
+        "cameras": used,
     }
 
 

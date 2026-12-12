@@ -76,7 +76,7 @@ interface WidgetManagerProps {
 
 const WIDGET_META: Record<WidgetId, { title: string; width: number }> = {
   calculator: { title: 'CALCULATOR', width: 300 },
-  webcam: { title: 'OPTICS VIEWFINDER', width: 320 },
+  webcam: { title: 'DUAL OPTICS VIEWFINDER', width: 375 },
   timer: { title: 'FOCUS SPRINT', width: 290 },
   stopwatch: { title: 'STOPWATCH', width: 290 },
   music: { title: 'SPOTIFY DECK', width: 315 },
@@ -89,7 +89,7 @@ const WIDGET_META: Record<WidgetId, { title: string; width: number }> = {
   clock: { title: 'IST CLOCK & RADAR', width: 295 },
   holo_lab: { title: 'BADASSIUM 3D HOLO LAB', width: 580 },
   forge: { title: 'HOLOGRAM FORGE STUDIO', width: 520 },
-  ar_telemetry: { title: 'AR BLUEPRINT SCANNER', width: 390 },
+  ar_telemetry: { title: 'AR STEREO SCANNER', width: 410 },
 };
 
 function renderIcon(id: WidgetId) {

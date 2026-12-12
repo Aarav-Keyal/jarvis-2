@@ -1,6 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
-import { RefreshCw, ScanEye, Sparkles } from 'lucide-react';
-import type { JarvisConfig, VisualCapture } from '../types/jarvis';
+import { ArrowLeftRight, RefreshCw, ScanEye, Sparkles } from 'lucide-react';
+import { cameraManager } from '../services/cameraManager';
+import { captureSingleVideoFrame, stitchStereoFrames } from '../services/visionCapture';
+import { fetchVisionRelayLatestFrame } from '../services/visionRelayClient';
+import type {
+  CameraCaptureMode,
+  CameraDeviceOption,
+  JarvisConfig,
+  VisualCapture,
+} from '../types/jarvis';
 
 interface ArPin {
   id: string;
@@ -29,8 +37,16 @@ export function ArTelemetryWidget({
   externalPins,
   onScanArFrame,
 }: ArTelemetryWidgetProps) {
-  const videoRef = useRef<HTMLVideoElement | null>(null);
-  const streamRef = useRef<MediaStream | null>(null);
+  const frontVideoRef = useRef<HTMLVideoElement | null>(null);
+  const sideVideoRef = useRef<HTMLVideoElement | null>(null);
+  const ownedFrontRef = useRef<MediaStream | null>(null);
+  const ownedSideRef = useRef<MediaStream | null>(null);
+
+  const [prefs, setPrefs] = useState(() => cameraManager.getPrefs());
+  const [devices, setDevices] = useState<CameraDeviceOption[]>(() =>
+    cameraManager.getCachedDevices()
+  );
+  const [dualLive, setDualLive] = useState(false);
   const [relayFrameUrl, setRelayFrameUrl] = useState<string | null>(null);
   const [status, setStatus] = useState('Initializing AR Optics...');
   const [scanning, setScanning] = useState(false);
@@ -40,6 +56,14 @@ export function ArTelemetryWidget({
   useEffect(() => {
     const id = window.setInterval(() => setClockText(new Date().toLocaleTimeString()), 1000);
     return () => window.clearInterval(id);
+  }, []);
+
+  useEffect(() => {
+    const syncPrefs = () => {
+      setPrefs(cameraManager.getPrefs());
+      setDevices(cameraManager.getCachedDevices());
+    };
+    return cameraManager.subscribe(syncPrefs);
   }, []);
 
   useEffect(() => {
@@ -62,114 +86,159 @@ export function ArTelemetryWidget({
     let active = true;
     let pollTimer: number | null = null;
 
-    const stopTracks = () => {
-      if (streamRef.current) {
-        for (const t of streamRef.current.getTracks()) {
+    const releaseOwned = () => {
+      if (ownedFrontRef.current) {
+        ownedFrontRef.current.getTracks().forEach((t) => {
           try {
             t.stop();
           } catch {
-            // Ignore stop error
+            // Ignore
           }
-        }
-        streamRef.current = null;
-      }
-      if (videoRef.current) {
-        videoRef.current.srcObject = null;
-      }
-    };
-
-    const startBrowserCam = async () => {
-      if (!navigator.mediaDevices?.getUserMedia) {
-        setStatus('Optics unavailable in this browser');
-        return;
-      }
-      try {
-        const stream = await navigator.mediaDevices.getUserMedia({
-          video: { width: { ideal: 640 }, height: { ideal: 480 }, facingMode: 'environment' },
-          audio: false,
         });
-        if (!active) {
-          stream.getTracks().forEach((t) => t.stop());
-          return;
-        }
-        streamRef.current = stream;
-        if (videoRef.current) {
-          videoRef.current.srcObject = stream;
-          await videoRef.current.play().catch(() => {});
-        }
-        setStatus('OPTICS AR LOCK • LIVE');
-      } catch {
-        setStatus('Camera permission denied');
+        ownedFrontRef.current = null;
+        cameraManager.registerLiveVideo('front', null);
       }
+      if (ownedSideRef.current) {
+        ownedSideRef.current.getTracks().forEach((t) => {
+          try {
+            t.stop();
+          } catch {
+            // Ignore
+          }
+        });
+        ownedSideRef.current = null;
+        cameraManager.registerLiveVideo('side', null);
+      }
+      if (frontVideoRef.current) frontVideoRef.current.srcObject = null;
+      if (sideVideoRef.current) sideVideoRef.current.srcObject = null;
     };
 
-    if (visionOnline && config.visionRelay) {
-      const base = config.visionRelay.trim().replace(/\/+$/, '');
-      setStatus('VISION STUDIO 8010 • AR STREAM');
-      const pullRelay = async () => {
+    const attachRole = async (
+      role: 'front' | 'side',
+      el: HTMLVideoElement | null
+    ): Promise<boolean> => {
+      if (!el) return false;
+      const existing = cameraManager.getLiveVideo(role);
+      if (existing && existing.srcObject) {
+        el.srcObject = existing.srcObject;
+        await el.play().catch(() => {});
+        return true;
+      }
+      const stream = await cameraManager.openRoleStream(role, 640, 480);
+      if (!stream) return false;
+      if (!active) {
+        stream.getTracks().forEach((t) => t.stop());
+        return false;
+      }
+      if (role === 'front') ownedFrontRef.current = stream;
+      else ownedSideRef.current = stream;
+
+      el.srcObject = stream;
+      await el.play().catch(() => {});
+      cameraManager.registerLiveVideo(role, el);
+      return true;
+    };
+
+    const startOptics = async () => {
+      releaseOwned();
+      setRelayFrameUrl(null);
+      setDualLive(false);
+
+      const { hasDual, devices: enumerated } = await cameraManager.resolveRoleIds();
+      if (!active) return;
+      setDevices(enumerated);
+
+      if (typeof navigator.mediaDevices?.getUserMedia === 'function') {
         try {
-          const r = await fetch(`${base}/api/frame`, { signal: AbortSignal.timeout(1800) });
-          if (!r.ok) throw new Error('no frame');
-          const d = (await r.json()) as { ok?: boolean; image_base64?: string };
-          if (active && d.ok && d.image_base64) {
-            setRelayFrameUrl(`data:image/jpeg;base64,${d.image_base64}`);
-          } else if (active && !streamRef.current) {
-            void startBrowserCam();
+          if (prefs.mode === 'both' && hasDual) {
+            const [okF, okS] = await Promise.all([
+              attachRole('front', frontVideoRef.current),
+              attachRole('side', sideVideoRef.current),
+            ]);
+            if (okF && okS) {
+              setDualLive(true);
+              setStatus('STEREO AR LOCK • FRONT + SIDE');
+              return;
+            }
+            if (okF || okS) {
+              setDualLive(false);
+              setStatus(okF ? 'AR OPTICS LOCK • FRONT' : 'AR OPTICS LOCK • SIDE LOGITECH');
+              return;
+            }
+          } else {
+            const wantSide = prefs.mode === 'side' && hasDual;
+            const ok = await attachRole(
+              wantSide ? 'side' : 'front',
+              wantSide ? sideVideoRef.current : frontVideoRef.current
+            );
+            if (ok) {
+              setDualLive(false);
+              setStatus(wantSide ? 'AR OPTICS LOCK • SIDE LOGITECH' : 'AR OPTICS LOCK • LIVE');
+              return;
+            }
           }
         } catch {
-          if (active && !streamRef.current) void startBrowserCam();
+          // Fall through to Vision Studio relay
         }
-      };
-      void pullRelay();
-      pollTimer = window.setInterval(() => void pullRelay(), 700);
-    } else {
-      void startBrowserCam();
-    }
+      }
+
+      if (visionOnline && config.visionRelay) {
+        setStatus('VISION STUDIO 8010 • AR STREAM');
+        const pull = async () => {
+          const frame = await fetchVisionRelayLatestFrame(config);
+          if (active && frame) {
+            setRelayFrameUrl(`data:${frame.mime};base64,${frame.base64}`);
+          }
+        };
+        void pull();
+        pollTimer = window.setInterval(() => void pull(), 700);
+      } else {
+        setStatus('Camera permission denied or unavailable');
+      }
+    };
+
+    void startOptics();
 
     return () => {
       active = false;
       if (pollTimer !== null) window.clearInterval(pollTimer);
-      stopTracks();
+      releaseOwned();
     };
-  }, [config.visionRelay, visionOnline]);
+  }, [config, visionOnline, prefs.mode, prefs.frontDeviceId, prefs.sideDeviceId]);
 
   const handleScanAndPin = async () => {
     setScanning(true);
     try {
-      let base64 = '';
-      let w = 640;
-      let h = 480;
+      let capture: VisualCapture | null = null;
 
       if (relayFrameUrl) {
-        base64 = relayFrameUrl.split(',')[1] || '';
-      } else if (videoRef.current && videoRef.current.videoWidth > 0) {
-        const v = videoRef.current;
-        w = v.videoWidth;
-        h = v.videoHeight;
-        const c = document.createElement('canvas');
-        c.width = w;
-        c.height = h;
-        const ctx = c.getContext('2d');
-        if (ctx) {
-          ctx.drawImage(v, 0, 0, w, h);
-          base64 = c.toDataURL('image/jpeg', 0.88).split(',')[1] || '';
+        capture = {
+          base64: relayFrameUrl.split(',')[1] || '',
+          mime: 'image/jpeg',
+          source: 'camera',
+          capturedVia: 'ar-telemetry-relay',
+        };
+      } else {
+        const fVid = frontVideoRef.current;
+        const sVid = sideVideoRef.current;
+        if (dualLive && fVid && fVid.videoWidth > 0 && sVid && sVid.videoWidth > 0) {
+          capture = stitchStereoFrames(fVid, sVid, 'AR Dual Stereo Scan');
+        } else {
+          const role: 'front' | 'side' =
+            prefs.mode === 'side' && sVid && sVid.videoWidth > 0 ? 'side' : 'front';
+          const v = role === 'side' ? sVid : fVid;
+          if (v && v.videoWidth > 0) {
+            capture = captureSingleVideoFrame(v, 'AR Telemetry Scan', role);
+          }
         }
       }
 
-      if (!base64) {
+      if (!capture || !capture.base64) {
         setStatus('No active optics frame yet');
         return;
       }
 
-      const tags = await onScanArFrame({
-        base64,
-        mime: 'image/jpeg',
-        source: 'camera',
-        width: w,
-        height: h,
-        capturedVia: 'ar-telemetry',
-      });
-
+      const tags = await onScanArFrame(capture);
       if (tags.length > 0) {
         setPins(
           tags.slice(0, 4).map((text, idx) => {
@@ -188,18 +257,63 @@ export function ArTelemetryWidget({
     }
   };
 
+  const showSplit = dualLive || (prefs.mode === 'both' && devices.length >= 2);
+  const showSideOnly = !showSplit && prefs.mode === 'side' && devices.length >= 2;
+
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-      <div className="ar-viewport">
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
+      {/* Dual Camera Quick Mode Bar */}
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, alignItems: 'center' }}>
+        {(['both', 'front', 'side'] as CameraCaptureMode[]).map((m) => (
+          <button
+            key={m}
+            type="button"
+            className={`btn-pill${prefs.mode === m ? ' on' : ''}`}
+            style={{ fontSize: 10, padding: '2px 8px' }}
+            disabled={m === 'side' && devices.length < 2}
+            onClick={() => cameraManager.setCaptureMode(m)}
+          >
+            {m === 'both' ? 'Both' : m === 'front' ? 'Front' : 'Side'}
+          </button>
+        ))}
+
+        {devices.length >= 2 && (
+          <button
+            type="button"
+            className="btn-pill"
+            style={{ fontSize: 10, padding: '2px 8px', marginLeft: 'auto' }}
+            onClick={() => cameraManager.swapFrontAndSide()}
+          >
+            <ArrowLeftRight size={10} /> Swap
+          </button>
+        )}
+      </div>
+
+      <div
+        className="ar-viewport"
+        style={{
+          display: 'grid',
+          gridTemplateColumns: showSplit ? '1fr 1fr' : '1fr',
+          gap: 1,
+        }}
+      >
         {relayFrameUrl ? (
           <img src={relayFrameUrl} alt="AR Telemetry Feed" className="ar-media" />
         ) : (
-          <video ref={videoRef} playsInline muted autoPlay className="ar-media" />
+          <>
+            <div style={{ position: 'relative', display: showSideOnly ? 'none' : 'block', minWidth: 0, height: '100%' }}>
+              <video ref={frontVideoRef} playsInline muted autoPlay className="ar-media" />
+              {showSplit && <span className="cam-split-tag">FRONT</span>}
+            </div>
+            <div style={{ position: 'relative', display: showSplit || showSideOnly ? 'block' : 'none', minWidth: 0, height: '100%' }}>
+              <video ref={sideVideoRef} playsInline muted autoPlay className="ar-media" />
+              {showSplit && <span className="cam-split-tag">SIDE · LOGITECH</span>}
+            </div>
+          </>
         )}
 
         {/* Iron Man 2 SVG Blueprint Reticle Overlay */}
         <svg className="ar-svg" viewBox="0 0 400 260" preserveAspectRatio="none" aria-hidden="true">
-          {/* Subtle Blueprint Grid */}
           <defs>
             <pattern id="arGrid" width="25" height="25" patternUnits="userSpaceOnUse">
               <path
@@ -212,13 +326,11 @@ export function ArTelemetryWidget({
           </defs>
           <rect width="400" height="260" fill="url(#arGrid)" />
 
-          {/* Corner Tactical Brackets */}
           <path d="M 12 36 L 12 12 L 42 12" fill="none" stroke="#38e8ff" strokeWidth="2" />
           <path d="M 358 12 L 388 12 L 388 36" fill="none" stroke="#38e8ff" strokeWidth="2" />
           <path d="M 12 224 L 12 248 L 42 248" fill="none" stroke="#38e8ff" strokeWidth="2" />
           <path d="M 358 248 L 388 248 L 388 224" fill="none" stroke="#38e8ff" strokeWidth="2" />
 
-          {/* Rotating Center Reticle */}
           <g className="ar-spin-cw" style={{ transformOrigin: '200px 130px' }}>
             <circle
               cx="200"
@@ -245,13 +357,11 @@ export function ArTelemetryWidget({
           <line x1="200" y1="116" x2="200" y2="144" stroke="#38e8ff" strokeWidth="1" />
         </svg>
 
-        {/* Live Telemetry Readout */}
         <div className="ar-hud-top">
           <span>{status}</span>
           <span>{clockText}</span>
         </div>
 
-        {/* Floating Stark Callout Pins from Vision Analysis */}
         {pins.map((pin) => (
           <div
             key={pin.id}
@@ -273,7 +383,7 @@ export function ArTelemetryWidget({
           disabled={scanning}
         >
           {scanning ? <RefreshCw size={12} className="spin" /> : <ScanEye size={12} />}
-          {scanning ? 'Scanning Frame...' : 'Scan & Pin Telemetry'}
+          {scanning ? 'Scanning Stereo...' : 'Scan & Pin Telemetry'}
         </button>
 
         {pins.length > 0 && (

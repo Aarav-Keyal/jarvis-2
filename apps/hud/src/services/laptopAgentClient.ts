@@ -1,4 +1,5 @@
 import type {
+  CameraCaptureMode,
   JarvisConfig,
   LaptopHealthResponse,
   LaptopVitalsResponse,
@@ -113,24 +114,52 @@ export async function captureLaptopScreen(
   return null;
 }
 
-export async function captureLaptopCamera(
+export async function fetchLaptopCameras(
   cfg: JarvisConfig
-): Promise<{ base64: string; mime: string } | null> {
+): Promise<Array<{ index: number; label: string; role: string; resolution?: string }>> {
+  const base = cleanBase(cfg.localAgent);
+  if (!base) return [];
+  try {
+    const resp = await fetch(`${base}/api/cameras`, {
+      method: 'GET',
+      headers: buildHeaders(cfg.token, false),
+      signal: AbortSignal.timeout(5000),
+    });
+    if (!resp.ok) return [];
+    const data = (await resp.json()) as {
+      ok?: boolean;
+      cameras?: Array<{ index: number; label: string; role: string; resolution?: string }>;
+    };
+    return data.ok && Array.isArray(data.cameras) ? data.cameras : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function captureLaptopCamera(
+  cfg: JarvisConfig,
+  mode: CameraCaptureMode = 'both'
+): Promise<{ base64: string; mime: string; imageSource: 'camera' | 'dual_camera' } | null> {
   const base = cleanBase(cfg.localAgent);
   if (!base) return null;
-  const resp = await fetch(`${base}/api/camera`, {
-    method: 'POST',
+  const resp = await fetch(`${base}/api/camera?mode=${encodeURIComponent(mode)}`, {
+    method: 'GET',
     headers: buildHeaders(cfg.token, false),
-    signal: AbortSignal.timeout(9000),
+    signal: AbortSignal.timeout(10000),
   });
   if (!resp.ok) return null;
   const data = (await resp.json()) as {
     ok?: boolean;
     image_base64?: string;
     image_mime?: string;
+    image_source?: string;
   };
   if (data.ok && data.image_base64) {
-    return { base64: data.image_base64, mime: data.image_mime || 'image/jpeg' };
+    return {
+      base64: data.image_base64,
+      mime: data.image_mime || 'image/jpeg',
+      imageSource: data.image_source === 'dual_camera' ? 'dual_camera' : 'camera',
+    };
   }
   return null;
 }

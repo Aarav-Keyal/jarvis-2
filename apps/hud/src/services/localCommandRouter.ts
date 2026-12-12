@@ -17,6 +17,7 @@ export interface LocalFastPathResult {
   mark4Action?: { action: Mark4UiAction; payload?: Record<string, unknown> };
   closeAllWidgets?: boolean;
   openFeaturesModal?: boolean;
+  captureDualStereoPrompt?: string;
   startTimer?: { seconds: number; label: string };
   persona?: PersonaMode;
   theme?: ThemeId;
@@ -77,6 +78,59 @@ export function matchLocalFastPath(
     };
   }
 
+  // 2.4 Dual-Camera Stereo Vision & Mode Commands
+  if (
+    /\b(?:analyze|inspect|look|describe|see|scan|check|capture|snap)\b.*?\b(?:both\s+cameras?|dual\s*cam(?:era)?|stereo|front\s+and\s+side)\b/i.test(
+      lower
+    )
+  ) {
+    return {
+      handled: true,
+      captureDualStereoPrompt: text,
+      reply: 'Snapping synchronized Front + Side Logitech stereo vision, Sir.',
+    };
+  }
+  if (
+    /\b(?:use|switch\s+to|enable)\s+(?:both\s+cameras?|dual\s*(?:camera|stereo)(?:\s+mode)?)\b/i.test(
+      lower
+    )
+  ) {
+    return {
+      handled: true,
+      mark4Action: { action: 'set_camera_mode', payload: { mode: 'both' } },
+      reply: 'Dual-camera stereo vision engaged (Front + Side Logitech), Sir.',
+    };
+  }
+  if (
+    /\b(?:use|switch\s+to|enable)\s+(?:the\s+)?(?:logitech|side|external)\s*cam(?:era)?(?:\s+mode)?\b/i.test(
+      lower
+    )
+  ) {
+    return {
+      handled: true,
+      mark4Action: { action: 'set_camera_mode', payload: { mode: 'side' } },
+      reply: 'Switched optics to Side Logitech camera, Sir.',
+    };
+  }
+  if (
+    /\b(?:use|switch\s+to|enable)\s+(?:the\s+)?(?:front|integrated|built-in)\s*cam(?:era)?(?:\s+mode)?\b/i.test(
+      lower
+    )
+  ) {
+    return {
+      handled: true,
+      mark4Action: { action: 'set_camera_mode', payload: { mode: 'front' } },
+      reply: 'Switched optics to built-in Front camera, Sir.',
+    };
+  }
+  if (/\bswap\s+(?:front\s+and\s+side\s+)?cameras?\b/i.test(lower)) {
+    return {
+      handled: true,
+      mark4Action: { action: 'swap_cameras' },
+      reply: 'Swapped Front and Side camera channels, Sir.',
+    };
+  }
+
   // 2.5 Iron Man Mark IV Stark Lab Fast-Path Commands
   if (
     /\b(?:turn off|stop|disable|exit)\s+(?:hand\s*tracking|gestures?|air\s*draw)\b/i.test(lower)
@@ -98,12 +152,14 @@ export function matchLocalFastPath(
     };
   }
   if (
-    /\b(?:hand\s*tracking|gesture\s*mode|control\s+with\s+(?:my\s+)?hands)\b/i.test(lower)
+    /\b(?:(?:stealth\s+)?hand\s*tracking|stealth\s+hands?|gesture\s*mode|control\s+with\s+(?:my\s+)?hands|stealth\s+hand\s+rotation)\b/i.test(
+      lower
+    )
   ) {
     return {
       handled: true,
       mark4Action: { action: 'toggle_hand_tracking', payload: { enabled: true } },
-      reply: 'MediaPipe dual-hand hologram tracking calibrated, Sir.',
+      reply: 'Stealth dual-camera hand rotation active (zero overlay on screen), Sir.',
     };
   }
 

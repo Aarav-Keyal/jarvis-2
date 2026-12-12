@@ -214,7 +214,13 @@ export class HolographicSphereEngine {
 
   private pointerTarget = new THREE.Vector2(0, 0);
   private pointerSmooth = new THREE.Vector2(0, 0);
-  private handSpinVel = new THREE.Vector2(0, 0);
+  private handTargetVelY = 0;
+  private handTargetVelX = 0;
+  private manualRotY = 0;
+  private manualRotX = 0;
+  private handScaleOffset = 0;
+  private handActiveUntil = 0;
+  private ringExpandFactor = 0;
   private smoothBass = 0;
   private smoothMid = 0;
   private smoothHigh = 0;
@@ -740,12 +746,41 @@ export class HolographicSphereEngine {
   }
 
   /**
-   * Apply direct mid-air gesture spin from MediaPipe hand pinch tracking.
+   * Apply direct mid-air gesture rotation + zero-gravity inertia + optional Z scale depth.
    */
+  public applyHandRotation(
+    dx: number,
+    dy: number,
+    depthDelta = 0,
+    ringExpand = 0
+  ): void {
+    this.handActiveUntil = performance.now() + 240;
+    this.handTargetVelY = Math.max(-9, Math.min(9, this.handTargetVelY + dx * 6.5));
+    this.handTargetVelX = Math.max(-7, Math.min(7, this.handTargetVelX + dy * 5.2));
+    this.manualRotY += dx * 4.2;
+    this.manualRotX = Math.max(-1.35, Math.min(1.35, this.manualRotX + dy * 3.2));
+
+    if (depthDelta !== 0) {
+      const targetOffset = Math.max(-0.22, Math.min(0.32, -depthDelta));
+      this.handScaleOffset += (targetOffset - this.handScaleOffset) * 0.35;
+    }
+    if (ringExpand > 0) {
+      this.ringExpandFactor = Math.max(0, Math.min(1, ringExpand));
+    }
+    this.chromaticPulse = Math.max(this.chromaticPulse, 0.24);
+  }
+
   public applyHandSpin(dx: number, dy: number): void {
-    this.handSpinVel.x = Math.max(-6, Math.min(6, this.handSpinVel.x + dx * 12));
-    this.handSpinVel.y = Math.max(-4, Math.min(4, this.handSpinVel.y + dy * 10));
-    this.chromaticPulse = Math.max(this.chromaticPulse, 0.25);
+    this.applyHandRotation(dx, dy);
+  }
+
+  public resetOrientation(): void {
+    this.handTargetVelY = 0;
+    this.handTargetVelX = 0;
+    this.manualRotX = 0;
+    this.handScaleOffset = 0;
+    this.ringExpandFactor = 0;
+    this.chromaticPulse = 0.8;
   }
 
   public resize(width: number, height: number): void {
@@ -825,18 +860,41 @@ export class HolographicSphereEngine {
       this.currentDim += (targetDim - this.currentDim) * modeLerp;
 
       this.holoRoot.position.y = this.currentHoloY;
-      this.holoRoot.scale.setScalar(this.currentHoloScale);
 
-      if (this.handSpinVel.lengthSq() > 0.0001) {
-        this.holoRoot.rotation.y += this.handSpinVel.x * dt;
-        this.holoRoot.rotation.x = Math.max(
-          -0.9,
-          Math.min(0.9, this.holoRoot.rotation.x + this.handSpinVel.y * dt)
-        );
-        this.handSpinVel.multiplyScalar(Math.exp(-dt * 4.5));
-      } else {
-        this.holoRoot.rotation.x *= Math.exp(-dt * 0.6);
+      const isHandRotating = performance.now() < this.handActiveUntil;
+      if (
+        !isHandRotating &&
+        Math.abs(this.handTargetVelY) < 0.025 &&
+        Math.abs(this.handTargetVelX) < 0.025
+      ) {
+        this.manualRotY += dt * 0.14;
       }
+
+      this.manualRotY += this.handTargetVelY * dt;
+      this.manualRotX = Math.max(
+        -1.35,
+        Math.min(1.35, this.manualRotX + this.handTargetVelX * dt)
+      );
+
+      // Silky zero-gravity Stark inertia (~0.91 per 60Hz frame)
+      const inertiaDecay = Math.pow(0.91, dt * 60);
+      this.handTargetVelY *= inertiaDecay;
+      this.handTargetVelX *= inertiaDecay;
+
+      if (!isHandRotating) {
+        this.handScaleOffset *= Math.exp(-dt * 1.4);
+        this.ringExpandFactor *= Math.exp(-dt * 2.2);
+      }
+
+      this.holoRoot.rotation.y = this.manualRotY;
+      this.holoRoot.rotation.x = this.manualRotX;
+      this.holoRoot.scale.setScalar(
+        Math.max(0.75, Math.min(1.32, this.currentHoloScale + this.handScaleOffset))
+      );
+
+      const ringBoost = 1 + this.ringExpandFactor * 0.28;
+      this.arcsGroup.scale.setScalar(ringBoost);
+      this.gyroGroup.scale.setScalar(1 + this.ringExpandFactor * 0.18);
 
       this.pointerSmooth.lerp(this.pointerTarget, Math.min(1, dt * 4.5));
       const camDriftX = Math.sin(elapsed * 0.35) * 0.09;

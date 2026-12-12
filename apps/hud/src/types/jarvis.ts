@@ -52,12 +52,27 @@ export type ForgePresetId =
 
 export type HandGestureType =
   | 'NONE'
+  | 'FREE_ORBIT'
   | 'PINCH_GRAB'
   | 'TWO_HAND_EXPLODE'
   | 'FIST_REASSEMBLE'
   | 'AIR_DRAW'
   | 'PEACE_LIFT'
   | 'PALM_FLICK';
+
+export type CameraCaptureMode = 'both' | 'front' | 'side';
+
+export interface CameraDeviceOption {
+  deviceId: string;
+  label: string;
+  roleHint: 'front' | 'side' | 'unknown';
+}
+
+export interface CameraPrefs {
+  mode: CameraCaptureMode;
+  frontDeviceId: string;
+  sideDeviceId: string;
+}
 
 export type Mark4UiAction =
   | 'open_widget_holo_lab'
@@ -69,7 +84,9 @@ export type Mark4UiAction =
   | 'open_widget_forge'
   | 'start_diagnostics_sweep'
   | 'open_widget_ar_telemetry'
-  | 'toggle_visor_hud';
+  | 'toggle_visor_hud'
+  | 'set_camera_mode'
+  | 'swap_cameras';
 
 export interface HandLandmarkPoint {
   x: number;
@@ -79,8 +96,12 @@ export interface HandLandmarkPoint {
 
 export interface HandTelemetryFrame {
   handsCount: number;
+  dualActive: boolean;
+  activeCameraRole: 'front' | 'side' | 'both' | 'none';
   gesture: HandGestureType;
+  handDelta: { dx: number; dy: number };
   pinchDelta: { dx: number; dy: number };
+  depthDelta: number;
   pointer: { x: number; y: number };
   explodeValue: number | null;
   airDrawPoint: { x: number; y: number } | null;
@@ -119,10 +140,11 @@ export interface JarvisConfig {
 export interface VisualCapture {
   base64: string;
   mime: string;
-  source: 'camera' | 'screen';
+  source: 'camera' | 'screen' | 'dual_camera';
   width?: number;
   height?: number;
   capturedVia?: string;
+  camerasUsed?: Array<'front' | 'side'>;
 }
 
 export interface AppUsageItem {
@@ -151,7 +173,7 @@ export interface JarvisAppRequest {
   device_id: string;
   image_base64?: string;
   image_mime?: string;
-  image_source?: 'camera' | 'screen';
+  image_source?: 'camera' | 'screen' | 'dual_camera';
 }
 
 export interface JarvisAppResponse {

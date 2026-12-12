@@ -23,6 +23,7 @@ import { applyDocumentTheme, PERSONA_MAP } from './config/themes';
 import { audioAnalyzer } from './core/audioAnalyzer';
 import { HolographicSphere } from './core/HolographicSphere';
 import { checkLaptopHealth, executeLaptopAction, fetchLaptopVitals } from './services/laptopAgentClient';
+import { cameraManager } from './services/cameraManager';
 import { handTrackingEngine } from './services/handTrackingEngine';
 import { matchLocalFastPath } from './services/localCommandRouter';
 import {
@@ -40,6 +41,7 @@ import { proactiveCopilot } from './services/proactiveCopilot';
 import { speechController } from './services/speechRecognition';
 import {
   captureCameraFrame,
+  captureDualCameraFrame,
   captureScreenFrame,
   compressImageFile,
 } from './services/visionCapture';
@@ -161,6 +163,7 @@ export function App() {
   const [featuresOpen, setFeaturesOpen] = useState(false);
   const [handTrackingActive, setHandTrackingActive] = useState(false);
   const [handTrackingLoading, setHandTrackingLoading] = useState(false);
+  const [handDualActive, setHandDualActive] = useState(false);
   const [airDrawMode, setAirDrawMode] = useState(false);
   const [handTelemetry, setHandTelemetry] = useState<HandTelemetryFrame | null>(null);
   const [diagnosticsOpen, setDiagnosticsOpen] = useState(false);
@@ -529,9 +532,10 @@ export function App() {
         handTrackingEngine.stop();
         setHandTrackingActive(false);
         setHandTrackingLoading(false);
+        setHandDualActive(false);
         setAirDrawMode(false);
         setHandTelemetry(null);
-        pushToast('Hand Tracking OFF — camera LED off');
+        pushToast('Hand Tracking OFF — cameras released');
         return;
       }
 
@@ -548,44 +552,64 @@ export function App() {
       }
 
       const ok = await handTrackingEngine.start({
-        onStatus: (loading, active, err) => {
+        onStatus: (loading, active, err, dualActive) => {
           setHandTrackingLoading(loading);
           setHandTrackingActive(active);
+          setHandDualActive(Boolean(dualActive));
           if (err) pushToast(err, 'err');
         },
         onFrame: (frame) => {
           setHandTelemetry(frame);
           const holoOpen = widgetsRef.current.some((w) => w.id === 'holo_lab' && w.open);
 
-          if (frame.gesture === 'PINCH_GRAB') {
+          if (frame.gesture === 'FREE_ORBIT' || frame.gesture === 'PINCH_GRAB') {
+            if (
+              Math.abs(frame.handDelta.dx) > 0 ||
+              Math.abs(frame.handDelta.dy) > 0 ||
+              Math.abs(frame.depthDelta) > 0.02
+            ) {
+              if (holoOpen) {
+                window.dispatchEvent(
+                  new CustomEvent('jarvis:holo-rotate', { detail: frame.handDelta })
+                );
+              } else {
+                window.dispatchEvent(
+                  new CustomEvent('jarvis:sphere-spin', {
+                    detail: {
+                      dx: frame.handDelta.dx,
+                      dy: frame.handDelta.dy,
+                      depthDelta: frame.depthDelta,
+                    },
+                  })
+                );
+              }
+            }
+          } else if (frame.gesture === 'TWO_HAND_EXPLODE' && frame.explodeValue !== null) {
+            const val = frame.explodeValue;
             if (holoOpen) {
-              window.dispatchEvent(
-                new CustomEvent('jarvis:holo-rotate', { detail: frame.pinchDelta })
+              setWidgets((prev) =>
+                prev.map((w) =>
+                  w.id === 'holo_lab' ? { ...w, payload: { ...w.payload, explode: val } } : w
+                )
               );
             } else {
               window.dispatchEvent(
-                new CustomEvent('jarvis:sphere-spin', { detail: frame.pinchDelta })
+                new CustomEvent('jarvis:sphere-spin', {
+                  detail: { dx: 0, dy: 0, ringExpand: val },
+                })
               );
             }
-          } else if (
-            frame.gesture === 'TWO_HAND_EXPLODE' &&
-            holoOpen &&
-            frame.explodeValue !== null
-          ) {
-            const val = frame.explodeValue;
-            setWidgets((prev) =>
-              prev.map((w) =>
-                w.id === 'holo_lab' ? { ...w, payload: { ...w.payload, explode: val } } : w
-              )
-            );
-          } else if (frame.gesture === 'FIST_REASSEMBLE' && holoOpen) {
+          } else if (frame.gesture === 'FIST_REASSEMBLE') {
             audioAnalyzer.playChime(740, 0.1, 0.06);
             setShockwaveKey((k) => k + 1);
-            setWidgets((prev) =>
-              prev.map((w) =>
-                w.id === 'holo_lab' ? { ...w, payload: { ...w.payload, explode: 0 } } : w
-              )
-            );
+            window.dispatchEvent(new CustomEvent('jarvis:sphere-reset'));
+            if (holoOpen) {
+              setWidgets((prev) =>
+                prev.map((w) =>
+                  w.id === 'holo_lab' ? { ...w, payload: { ...w.payload, explode: 0 } } : w
+                )
+              );
+            }
           } else if (frame.gesture === 'PALM_FLICK') {
             audioAnalyzer.playChime(980, 0.07, 0.05);
             if (holoOpen) {
@@ -604,8 +628,10 @@ export function App() {
         setShockwaveKey((k) => k + 1);
         pushToast(
           forceAirDraw
-            ? 'Hand Tracking + Air-Draw Active!'
-            : 'Mid-Air Hand Tracking Active!',
+            ? 'Stealth Hand Control + Air-Draw Active!'
+            : handTrackingEngine.hasDualStreams()
+              ? 'Stealth Dual-Cam Hand Control Active!'
+              : 'Stealth Hand Control Active!',
           'ok'
         );
       }
@@ -689,6 +715,19 @@ export function App() {
         );
         return;
       }
+      if (action === 'set_camera_mode') {
+        const m = payload?.mode;
+        if (m === 'both' || m === 'front' || m === 'side') {
+          cameraManager.setCaptureMode(m);
+          pushToast(`Optics Mode: ${m.toUpperCase()}`);
+        }
+        return;
+      }
+      if (action === 'swap_cameras') {
+        cameraManager.swapFrontAndSide();
+        pushToast('Swapped Front / Side Camera roles', 'ok');
+        return;
+      }
 
       if (action === 'open_features_modal') {
         setFeaturesOpen(true);
@@ -766,6 +805,29 @@ export function App() {
       if (!visual) {
         const fast = matchLocalFastPath(cmd, laptopOnlineRef.current);
         if (fast.handled) {
+          if (fast.captureDualStereoPrompt) {
+            if (!cfg.token) {
+              setSettingsOpen(true);
+              pushToast('Enter your Access Token once to inspect cameras', 'warn');
+              return;
+            }
+            pushToast('Snapping Dual-Camera Stereo frame...');
+            try {
+              const frame = await captureDualCameraFrame(
+                cfg,
+                laptopOnlineRef.current,
+                'both'
+              );
+              await sendCommand(fast.captureDualStereoPrompt, frame);
+            } catch (err) {
+              pushToast(
+                err instanceof Error ? err.message : 'Dual-camera capture failed',
+                'err'
+              );
+            }
+            return;
+          }
+
           if (fast.localAction && !cfg.token) {
             setSettingsOpen(true);
             pushToast('Enter your Access Token once to link J.A.R.V.I.S. 2.0', 'warn');
@@ -1143,8 +1205,9 @@ export function App() {
   const handleCameraVision = useCallback(async () => {
     if (busyRef.current) return;
     try {
-      pushToast('Snapping 1 camera frame...');
-      const frame = await captureCameraFrame(configRef.current, laptopOnlineRef.current);
+      const mode = cameraManager.getPrefs().mode;
+      pushToast(mode === 'both' ? 'Snapping Dual-Camera Stereo frame...' : 'Snapping 1 camera frame...');
+      const frame = await captureCameraFrame(configRef.current, laptopOnlineRef.current, mode);
       const userText =
         prompt.trim() ||
         'owner Aarav, inspect what you see in my camera. If it is a math problem, solve it clearly step by step.';
@@ -1321,6 +1384,7 @@ export function App() {
       <HandTrackingOverlay
         active={handTrackingActive}
         loading={handTrackingLoading}
+        dualActive={handDualActive}
         airDrawMode={airDrawMode}
         telemetry={handTelemetry}
         captureFnRef={captureAirDrawRef}

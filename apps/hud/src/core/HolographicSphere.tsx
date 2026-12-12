@@ -65,17 +65,35 @@ export function HolographicSphere({
     };
 
     const handleHandSpin = (e: Event) => {
-      const detail = (e as CustomEvent<{ dx: number; dy: number }>).detail;
+      const detail = (
+        e as CustomEvent<{
+          dx: number;
+          dy: number;
+          depthDelta?: number;
+          ringExpand?: number;
+        }>
+      ).detail;
       if (detail) {
-        engineRef.current?.applyHandSpin(detail.dx, detail.dy);
+        engineRef.current?.applyHandRotation(
+          detail.dx,
+          detail.dy,
+          detail.depthDelta ?? 0,
+          detail.ringExpand ?? 0
+        );
       }
+    };
+
+    const handleHandReset = () => {
+      engineRef.current?.resetOrientation();
     };
 
     window.addEventListener('pointermove', handlePointerMove, { passive: true });
     window.addEventListener('jarvis:sphere-spin', handleHandSpin);
+    window.addEventListener('jarvis:sphere-reset', handleHandReset);
     return () => {
       window.removeEventListener('pointermove', handlePointerMove);
       window.removeEventListener('jarvis:sphere-spin', handleHandSpin);
+      window.removeEventListener('jarvis:sphere-reset', handleHandReset);
       engine?.dispose();
       engineRef.current = null;
     };
