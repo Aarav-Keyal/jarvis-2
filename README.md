@@ -1,6 +1,6 @@
-# J.A.R.V.I.S. 2.0 (Mark III Ultra Edition) — Cross-Platform AI Operating System Suite
+# J.A.R.V.I.S. 2.0 (Mark IV — Stark Lab Edition) — Cross-Platform AI Operating System Suite
 
-> **10-Layer Cinema 3D Holographic Sphere Core** + **12 Voice-Activated Holographic Widgets** + **Modular Windows 11 Spotify/PW/Browser Automation** + **Self-Healing Wake Word** across **Windows 11 Desktop**, **Worldwide iPadOS PWA**, and **Native Installable Android APK**.
+> **10-Layer Cinema 3D Holographic Sphere** + **Mid-Air MediaPipe Hand Tracking** + **Badassium 3D CAD Lab** + **Hologram Forge Physics/AI Studio** + **Iron Man 1–3 Diagnostics, AR & Mark 42 Visor** + **15 Holographic Widgets** across **Windows 11 Desktop**, **Worldwide iPadOS PWA**, and **Native Installable Android APK**.
 
 ---
 

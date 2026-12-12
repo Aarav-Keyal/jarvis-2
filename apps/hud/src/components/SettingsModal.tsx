@@ -38,6 +38,7 @@ export function SettingsModal({
   const [localAgent, setLocalAgent] = useState(config.localAgent);
   const [visionRelay, setVisionRelay] = useState(config.visionRelay);
   const [autoSpeak, setAutoSpeak] = useState(config.autoSpeak);
+  const [proactiveCopilot, setProactiveCopilot] = useState(config.proactiveCopilot !== false);
   const [voiceId, setVoiceId] = useState(config.voiceId);
   const [showToken, setShowToken] = useState(false);
 
@@ -58,6 +59,7 @@ export function SettingsModal({
     setLocalAgent(config.localAgent);
     setVisionRelay(config.visionRelay);
     setAutoSpeak(config.autoSpeak);
+    setProactiveCopilot(config.proactiveCopilot !== false);
     setVoiceId(config.voiceId || DEFAULT_ELEVENLABS_VOICE_ID);
     setProbe({ n8n: 'idle', laptop: 'idle', vision: 'idle' });
     setQrOpen(false);
@@ -80,6 +82,7 @@ export function SettingsModal({
     localAgent: localAgent.trim().replace(/\/+$/, ''),
     visionRelay: visionRelay.trim().replace(/\/+$/, ''),
     autoSpeak,
+    proactiveCopilot,
     voiceId: (voiceId || DEFAULT_ELEVENLABS_VOICE_ID).trim(),
   };
 
@@ -251,23 +254,42 @@ export function SettingsModal({
             paddingTop: 2,
           }}
         >
-          <label
-            style={{
-              fontSize: 12.5,
-              color: '#cbd5e1',
-              display: 'flex',
-              alignItems: 'center',
-              gap: 7,
-              cursor: 'pointer',
-            }}
-          >
-            <input
-              type="checkbox"
-              checked={autoSpeak}
-              onChange={(e) => setAutoSpeak(e.target.checked)}
-            />
-            Speak replies in Speaking Mode
-          </label>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+            <label
+              style={{
+                fontSize: 12.5,
+                color: '#cbd5e1',
+                display: 'flex',
+                alignItems: 'center',
+                gap: 7,
+                cursor: 'pointer',
+              }}
+            >
+              <input
+                type="checkbox"
+                checked={autoSpeak}
+                onChange={(e) => setAutoSpeak(e.target.checked)}
+              />
+              Speak replies in Speaking Mode
+            </label>
+            <label
+              style={{
+                fontSize: 12,
+                color: '#94a3b8',
+                display: 'flex',
+                alignItems: 'center',
+                gap: 7,
+                cursor: 'pointer',
+              }}
+            >
+              <input
+                type="checkbox"
+                checked={proactiveCopilot}
+                onChange={(e) => setProactiveCopilot(e.target.checked)}
+              />
+              Proactive Mark 42 Co-Pilot alerts (Battery / CPU / Deadlines)
+            </label>
+          </div>
 
           <div style={{ display: 'flex', gap: 6 }}>
             <button

@@ -1,15 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { CommandDock } from './components/CommandDock';
 import { CommandDrawer } from './components/CommandDrawer';
+import { DiagnosticsOverlay } from './components/DiagnosticsOverlay';
 import { FeaturesModal, type FeatureAction } from './components/FeaturesModal';
 import { FocusTimerOverlay, formatTimerDigits } from './components/FocusTimerOverlay';
 import { FollowupChips } from './components/FollowupChips';
+import { HandTrackingOverlay } from './components/HandTrackingOverlay';
 import { OnboardingGate } from './components/OnboardingGate';
 import { SettingsModal } from './components/SettingsModal';
 import { SpeakingStage } from './components/SpeakingStage';
 import { TextingStage } from './components/TextingStage';
 import { ToastHost } from './components/ToastHost';
 import { TopBar } from './components/TopBar';
+import { VisorHudOverlay } from './components/VisorHudOverlay';
 import {
   isNativeCapacitor,
   loadStoredConfig,
@@ -19,11 +22,8 @@ import {
 import { applyDocumentTheme, PERSONA_MAP } from './config/themes';
 import { audioAnalyzer } from './core/audioAnalyzer';
 import { HolographicSphere } from './core/HolographicSphere';
-import {
-  checkLaptopHealth,
-  executeLaptopAction,
-  fetchLaptopVitals,
-} from './services/laptopAgentClient';
+import { checkLaptopHealth, executeLaptopAction, fetchLaptopVitals } from './services/laptopAgentClient';
+import { handTrackingEngine } from './services/handTrackingEngine';
 import { matchLocalFastPath } from './services/localCommandRouter';
 import {
   clearSavedMessages,
@@ -36,6 +36,7 @@ import {
 } from './services/localDb';
 import { fetchN8nDashboard, pingN8nCloud, sendJarvisCommand } from './services/n8nClient';
 import { consumeUrlPairing } from './services/pairing';
+import { proactiveCopilot } from './services/proactiveCopilot';
 import { speechController } from './services/speechRecognition';
 import {
   captureCameraFrame,
@@ -54,6 +55,7 @@ import type {
   DashboardResponse,
   DrawerTab,
   FocusTimerState,
+  HandTelemetryFrame,
   JarvisConfig,
   LaptopVitalsResponse,
   PersonaMode,
@@ -68,7 +70,7 @@ import type {
 import { getSmartWidgetSlot, WidgetManager } from './widgets/WidgetManager';
 
 const INITIAL_WELCOME =
-  '**J.A.R.V.I.S. 2.0 (Mark III)** online, Sir. All neural modules—**10-Layer Cinema 3D Core**, **12 Holographic Widgets**, **Spotify & PW Engines**, **Vision Cortex**, **Cloud Vault**, and **Olympiad Math KaTeX**—are standing by.';
+  '**J.A.R.V.I.S. 2.0 (Mark IV — Stark Lab Edition)** online, Sir. All neural modules—**10-Layer 3D Core**, **Mid-Air Hand Tracking**, **Badassium 3D CAD Lab**, **Hologram Forge**, **Iron Man Diagnostics/AR/Visor**, and **15 Holographic Widgets**—are standing by.';
 
 const WIDGET_DEFAULT_WIDTHS: Record<WidgetId, number> = {
   calculator: 300,
@@ -83,6 +85,9 @@ const WIDGET_DEFAULT_WIDTHS: Record<WidgetId, number> = {
   grapher: 330,
   whiteboard: 350,
   clock: 295,
+  holo_lab: 580,
+  forge: 520,
+  ar_telemetry: 390,
 };
 
 const ACTION_TO_WIDGET: Record<string, WidgetId> = {
@@ -98,6 +103,9 @@ const ACTION_TO_WIDGET: Record<string, WidgetId> = {
   open_widget_grapher: 'grapher',
   open_widget_whiteboard: 'whiteboard',
   open_widget_clock: 'clock',
+  open_widget_holo_lab: 'holo_lab',
+  open_widget_forge: 'forge',
+  open_widget_ar_telemetry: 'ar_telemetry',
 };
 
 export function App() {
@@ -151,6 +159,12 @@ export function App() {
 
   const [widgets, setWidgets] = useState<WidgetState[]>([]);
   const [featuresOpen, setFeaturesOpen] = useState(false);
+  const [handTrackingActive, setHandTrackingActive] = useState(false);
+  const [handTrackingLoading, setHandTrackingLoading] = useState(false);
+  const [airDrawMode, setAirDrawMode] = useState(false);
+  const [handTelemetry, setHandTelemetry] = useState<HandTelemetryFrame | null>(null);
+  const [diagnosticsOpen, setDiagnosticsOpen] = useState(false);
+  const [visorHudActive, setVisorHudActive] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [drawerTab, setDrawerTab] = useState<DrawerTab>('vault');
   const [dashData, setDashData] = useState<DashboardResponse | null>(null);
@@ -178,10 +192,17 @@ export function App() {
   busyRef.current = busy;
   const coreStateRef = useRef(coreState);
   coreStateRef.current = coreState;
+  const widgetsRef = useRef(widgets);
+  widgetsRef.current = widgets;
+  const handTrackingActiveRef = useRef(handTrackingActive);
+  handTrackingActiveRef.current = handTrackingActive;
+  const airDrawModeRef = useRef(airDrawMode);
+  airDrawModeRef.current = airDrawMode;
 
   const widgetZRef = useRef(44);
   const replyDimTimerRef = useRef<number | null>(null);
   const fileInputTriggerRef = useRef<(() => void) | null>(null);
+  const captureAirDrawRef = useRef<(() => VisualCapture | null) | null>(null);
 
   const presentVoiceReply = useCallback((text: string | null) => {
     if (replyDimTimerRef.current !== null) {
@@ -385,12 +406,16 @@ export function App() {
         if (dash.ok) {
           setDashData(dash);
           setOwnerMode(dash.mode === 'owner');
+          if (cfg.proactiveCopilot !== false) {
+            const alert = proactiveCopilot.evaluateMilestones(dash.milestones);
+            if (alert) pushToast(alert.toastText, alert.tone);
+          }
         }
       } catch {
         // Ignore transient dashboard sync failure
       }
     },
-    []
+    [pushToast]
   );
 
   const refreshVitals = useCallback(async () => {
@@ -405,8 +430,15 @@ export function App() {
       if (typeof vitals.vision_studio_live === 'boolean') {
         setVisionOnline(vitals.vision_studio_live);
       }
+      if (cfg.proactiveCopilot !== false) {
+        const alert = proactiveCopilot.evaluateVitals(vitals);
+        if (alert) {
+          pushToast(alert.toastText, alert.tone);
+          if (uiModeRef.current === 'speaking') void speakResponse(alert.spokenText);
+        }
+      }
     }
-  }, []);
+  }, [pushToast, speakResponse]);
 
   const openWidget = useCallback(
     (id: WidgetId, payload?: Record<string, unknown>) => {
@@ -472,10 +504,126 @@ export function App() {
     setWidgets((prev) => prev.filter((w) => w.id !== id));
   }, []);
 
+  const updateHoloPayload = useCallback(
+    (patch: Record<string, unknown>) => {
+      const exists = widgetsRef.current.some((w) => w.id === 'holo_lab' && w.open);
+      if (exists) {
+        setWidgets((prev) =>
+          prev.map((w) =>
+            w.id === 'holo_lab' ? { ...w, payload: { ...w.payload, ...patch } } : w
+          )
+        );
+      } else {
+        openWidget('holo_lab', patch);
+      }
+    },
+    [openWidget]
+  );
+
+  const toggleHandTracking = useCallback(
+    async (forceEnabled?: boolean, forceAirDraw?: boolean) => {
+      const targetOn =
+        typeof forceEnabled === 'boolean' ? forceEnabled : !handTrackingActiveRef.current;
+
+      if (!targetOn) {
+        handTrackingEngine.stop();
+        setHandTrackingActive(false);
+        setHandTrackingLoading(false);
+        setAirDrawMode(false);
+        setHandTelemetry(null);
+        pushToast('Hand Tracking OFF — camera LED off');
+        return;
+      }
+
+      if (typeof forceAirDraw === 'boolean') {
+        setAirDrawMode(forceAirDraw);
+        handTrackingEngine.setAirDrawMode(forceAirDraw);
+      }
+
+      if (handTrackingEngine.isRunning()) {
+        if (forceAirDraw) {
+          pushToast('Air-Draw gesture mode ready', 'ok');
+        }
+        return;
+      }
+
+      const ok = await handTrackingEngine.start({
+        onStatus: (loading, active, err) => {
+          setHandTrackingLoading(loading);
+          setHandTrackingActive(active);
+          if (err) pushToast(err, 'err');
+        },
+        onFrame: (frame) => {
+          setHandTelemetry(frame);
+          const holoOpen = widgetsRef.current.some((w) => w.id === 'holo_lab' && w.open);
+
+          if (frame.gesture === 'PINCH_GRAB') {
+            if (holoOpen) {
+              window.dispatchEvent(
+                new CustomEvent('jarvis:holo-rotate', { detail: frame.pinchDelta })
+              );
+            } else {
+              window.dispatchEvent(
+                new CustomEvent('jarvis:sphere-spin', { detail: frame.pinchDelta })
+              );
+            }
+          } else if (
+            frame.gesture === 'TWO_HAND_EXPLODE' &&
+            holoOpen &&
+            frame.explodeValue !== null
+          ) {
+            const val = frame.explodeValue;
+            setWidgets((prev) =>
+              prev.map((w) =>
+                w.id === 'holo_lab' ? { ...w, payload: { ...w.payload, explode: val } } : w
+              )
+            );
+          } else if (frame.gesture === 'FIST_REASSEMBLE' && holoOpen) {
+            audioAnalyzer.playChime(740, 0.1, 0.06);
+            setShockwaveKey((k) => k + 1);
+            setWidgets((prev) =>
+              prev.map((w) =>
+                w.id === 'holo_lab' ? { ...w, payload: { ...w.payload, explode: 0 } } : w
+              )
+            );
+          } else if (frame.gesture === 'PALM_FLICK') {
+            audioAnalyzer.playChime(980, 0.07, 0.05);
+            if (holoOpen) {
+              window.dispatchEvent(new CustomEvent('jarvis:holo-cycle'));
+            } else {
+              const topmost = [...widgetsRef.current]
+                .filter((w) => w.open && !w.minimized)
+                .sort((a, b) => b.zIndex - a.zIndex)[0];
+              if (topmost) toggleMinimizeWidget(topmost.id);
+            }
+          }
+        },
+      });
+
+      if (ok) {
+        setShockwaveKey((k) => k + 1);
+        pushToast(
+          forceAirDraw
+            ? 'Hand Tracking + Air-Draw Active!'
+            : 'Mid-Air Hand Tracking Active!',
+          'ok'
+        );
+      }
+    },
+    [pushToast, toggleMinimizeWidget]
+  );
+
+  useEffect(() => {
+    return () => {
+      handTrackingEngine.stop();
+    };
+  }, []);
+
   const closeAllWidgets = useCallback(() => {
     setWidgets([]);
     setFeaturesOpen(false);
     setDrawerOpen(false);
+    setDiagnosticsOpen(false);
     setTimer((t) => ({ ...t, open: false }));
     presentVoiceReply(null);
     setFollowups([]);
@@ -498,6 +646,47 @@ export function App() {
           startFocusTimer(Number(timerSeconds), timerLabel || 'FOCUS SPRINT', false);
         }
         openWidget(widgetId, payload);
+        return;
+      }
+
+      if (action === 'explode_hologram') {
+        const explode = typeof payload?.explode === 'number' ? payload.explode : 1.0;
+        handTrackingEngine.syncExternalExplode(explode);
+        updateHoloPayload({ ...payload, explode });
+        return;
+      }
+      if (action === 'reassemble_hologram') {
+        handTrackingEngine.syncExternalExplode(0);
+        updateHoloPayload({ ...payload, explode: 0 });
+        return;
+      }
+      if (action === 'slice_hologram') {
+        updateHoloPayload({
+          ...payload,
+          sliceEnabled: payload?.enabled !== false,
+          sliceHeight: typeof payload?.height === 'number' ? payload.height : 0,
+        });
+        return;
+      }
+      if (action === 'set_holo_shader') {
+        updateHoloPayload({ ...payload, shader: payload?.shader || 'xray' });
+        return;
+      }
+      if (action === 'toggle_hand_tracking') {
+        void toggleHandTracking(
+          typeof payload?.enabled === 'boolean' ? payload.enabled : undefined,
+          typeof payload?.airDraw === 'boolean' ? payload.airDraw : undefined
+        );
+        return;
+      }
+      if (action === 'start_diagnostics_sweep') {
+        setDiagnosticsOpen(true);
+        return;
+      }
+      if (action === 'toggle_visor_hud') {
+        setVisorHudActive((prev) =>
+          typeof payload?.enabled === 'boolean' ? payload.enabled : !prev
+        );
         return;
       }
 
@@ -526,7 +715,14 @@ export function App() {
         if (mapped) selectPersona(mapped);
       }
     },
-    [closeAllWidgets, openWidget, selectPersona, startFocusTimer]
+    [
+      closeAllWidgets,
+      openWidget,
+      selectPersona,
+      startFocusTimer,
+      toggleHandTracking,
+      updateHoloPayload,
+    ]
   );
 
   // Higher-frequency vitals polling while Vitals widget is visible
@@ -547,7 +743,26 @@ export function App() {
 
       const cfg = configRef.current;
 
-      // Fast-path zero-latency local routing for widgets, timers, personas, themes & quick media controls
+      // Capture Air-Draw sketch automatically if user says "solve this / inspect my drawing"
+      if (
+        !visual &&
+        handTrackingActiveRef.current &&
+        airDrawModeRef.current &&
+        /\b(?:solve|inspect|analyze|read|explain)\s+(?:this|that|it|my\s+(?:drawing|sketch|air\s*draw|equation))\b/i.test(
+          cmd
+        )
+      ) {
+        const airCap = captureAirDrawRef.current?.();
+        if (airCap) {
+          await sendCommand(
+            `owner Aarav, inspect and solve this mid-air holographic Air-Draw sketch: ${cmd}`,
+            airCap
+          );
+          return;
+        }
+      }
+
+      // Fast-path zero-latency local routing for widgets, Mark IV labs, timers, personas, themes & quick media controls
       if (!visual) {
         const fast = matchLocalFastPath(cmd, laptopOnlineRef.current);
         if (fast.handled) {
@@ -577,6 +792,9 @@ export function App() {
           }
           if (fast.openWidget) {
             openWidget(fast.openWidget.id, fast.openWidget.payload);
+          }
+          if (fast.mark4Action) {
+            handleUiAction(fast.mark4Action.action, fast.mark4Action.payload);
           }
 
           let finalReply = fast.reply || 'Done, Sir.';
@@ -1027,6 +1245,18 @@ export function App() {
         case 'open_drawer':
           handleOpenDrawer();
           break;
+        case 'hand_tracking':
+          void toggleHandTracking();
+          break;
+        case 'air_draw':
+          void toggleHandTracking(true, true);
+          break;
+        case 'diagnostics':
+          setDiagnosticsOpen(true);
+          break;
+        case 'visor_hud':
+          setVisorHudActive((v) => !v);
+          break;
       }
     },
     [
@@ -1043,6 +1273,7 @@ export function App() {
       startFocusTimer,
       timer.remaining,
       timer.running,
+      toggleHandTracking,
     ]
   );
 
@@ -1077,6 +1308,46 @@ export function App() {
         interactiveCore={Boolean(config.token) && !settingsOpen && !drawerOpen && !featuresOpen}
         onTapCore={() => void handleMicTap()}
       />
+
+      <VisorHudOverlay
+        active={visorHudActive}
+        vitalsData={vitalsData}
+        cloudOnline={cloudOnline}
+        persona={persona}
+        theme={theme}
+        handPointerX={handTelemetry ? handTelemetry.pointer.x : null}
+      />
+
+      <HandTrackingOverlay
+        active={handTrackingActive}
+        loading={handTrackingLoading}
+        airDrawMode={airDrawMode}
+        telemetry={handTelemetry}
+        captureFnRef={captureAirDrawRef}
+        onToggleAirDraw={() => {
+          const next = !airDrawMode;
+          setAirDrawMode(next);
+          handTrackingEngine.setAirDrawMode(next);
+          pushToast(next ? 'Air-Draw Active — point index finger' : 'Air-Draw Paused');
+        }}
+        onSolveAirDraw={(cap) => {
+          void sendCommand(
+            'owner Aarav, solve or explain what I drew in mid-air holographic ink.',
+            cap
+          );
+        }}
+        onStopTracking={() => void toggleHandTracking(false)}
+      />
+
+      {visorHudActive && (
+        <button
+          type="button"
+          className="visor-exit-pill btn-pill on"
+          onClick={() => setVisorHudActive(false)}
+        >
+          Mark 42 Visor ACTIVE • Turn Off
+        </button>
+      )}
 
       <div className="app-shell">
         <TopBar
@@ -1173,12 +1444,14 @@ export function App() {
           fileInputTriggerRef={fileInputTriggerRef}
         />
 
-        {/* 12 VOICE-ACTIVATED FLOATING HOLOGRAPHIC WIDGETS */}
+        {/* 15 VOICE-ACTIVATED FLOATING HOLOGRAPHIC WIDGETS */}
         <WidgetManager
           widgets={widgets}
           config={config}
+          activeTheme={theme}
           laptopOnline={laptopOnline}
           visionOnline={visionOnline}
+          handTrackingActive={handTrackingActive}
           vitalsData={vitalsData}
           milestones={dashData?.milestones || []}
           timer={timer}
@@ -1229,7 +1502,66 @@ export function App() {
               pushToast('Laptop Agent offline — start Start_JARVIS_2.0_Complete.bat', 'warn');
             }
           }}
+          onToggleHandTracking={() => void toggleHandTracking()}
+          onExplodeSynced={(val) => {
+            handTrackingEngine.syncExternalExplode(val);
+            setWidgets((prev) =>
+              prev.map((w) =>
+                w.id === 'holo_lab' ? { ...w, payload: { ...w.payload, explode: val } } : w
+              )
+            );
+          }}
+          onPromptForge={(forgePrompt) => {
+            void sendCommand(forgePrompt);
+          }}
+          onScanArFrame={async (capture) => {
+            const cfg = configRef.current;
+            if (!cfg.token) {
+              setSettingsOpen(true);
+              pushToast('Enter Access Token for AI AR pinning', 'warn');
+              return [];
+            }
+            try {
+              const res = await sendJarvisCommand(cfg, {
+                text: 'owner Aarav, inspect this AR camera frame and list 3 to 4 ultra-short object/telemetry tags separated by newlines (max 5 words per tag).',
+                source: 'jarvis_app',
+                ui_mode: uiModeRef.current,
+                persona_mode: personaRef.current,
+                device_id: 'web_ar_scanner',
+                image_base64: capture.base64,
+                image_mime: capture.mime,
+                image_source: 'camera',
+              });
+              const raw = res.reply || res.output || '';
+              appendMessage({
+                role: 'jarvis',
+                text: raw || 'AR Telemetry pinned.',
+                hudTag: res.hud_mode_tag || hudTag,
+              });
+              presentVoiceReply(res.spoken_text || raw);
+              return raw
+                .split(/\r?\n/)
+                .map((l) => l.replace(/^[-*•\d.)\s]+/, '').trim())
+                .filter((l) => l.length > 2)
+                .slice(0, 4);
+            } catch {
+              pushToast('AR Telemetry Vision scan failed', 'err');
+              return [];
+            }
+          }}
           onToast={pushToast}
+        />
+
+        <DiagnosticsOverlay
+          open={diagnosticsOpen}
+          config={config}
+          wakeEnabled={wakeEnabled}
+          onClose={() => setDiagnosticsOpen(false)}
+          onSpeakReport={(summary) => {
+            presentVoiceReply(summary);
+            appendMessage({ role: 'jarvis', text: summary, hudTag: 'MARK IV DIAGNOSTICS' });
+            if (uiModeRef.current === 'speaking') void speakResponse(summary);
+          }}
         />
 
         {!timerWidgetOpen && (

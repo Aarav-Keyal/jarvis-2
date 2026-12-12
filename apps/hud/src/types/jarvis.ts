@@ -28,7 +28,73 @@ export type WidgetId =
   | 'periodic_table'
   | 'grapher'
   | 'whiteboard'
-  | 'clock';
+  | 'clock'
+  | 'holo_lab'
+  | 'forge'
+  | 'ar_telemetry';
+
+export type HoloModelId =
+  | 'arc_reactor'
+  | 'repulsor_turbine'
+  | 'mark_helmet'
+  | 'planetary_gear'
+  | 'geometry_solids'
+  | 'solar_orrery'
+  | 'custom_cad';
+
+export type HoloShaderMode = 'hologram' | 'wireframe' | 'xray' | 'thermal';
+
+export type ForgePresetId =
+  | 'projectile'
+  | 'pendulum'
+  | 'wave_interference'
+  | 'gravity_orbits';
+
+export type HandGestureType =
+  | 'NONE'
+  | 'PINCH_GRAB'
+  | 'TWO_HAND_EXPLODE'
+  | 'FIST_REASSEMBLE'
+  | 'AIR_DRAW'
+  | 'PEACE_LIFT'
+  | 'PALM_FLICK';
+
+export type Mark4UiAction =
+  | 'open_widget_holo_lab'
+  | 'explode_hologram'
+  | 'reassemble_hologram'
+  | 'slice_hologram'
+  | 'set_holo_shader'
+  | 'toggle_hand_tracking'
+  | 'open_widget_forge'
+  | 'start_diagnostics_sweep'
+  | 'open_widget_ar_telemetry'
+  | 'toggle_visor_hud';
+
+export interface HandLandmarkPoint {
+  x: number;
+  y: number;
+  z: number;
+}
+
+export interface HandTelemetryFrame {
+  handsCount: number;
+  gesture: HandGestureType;
+  pinchDelta: { dx: number; dy: number };
+  pointer: { x: number; y: number };
+  explodeValue: number | null;
+  airDrawPoint: { x: number; y: number } | null;
+  palmSwipeDir: -1 | 0 | 1;
+  hands: HandLandmarkPoint[][];
+}
+
+export interface SavedForgeApp {
+  id: string;
+  title: string;
+  prompt: string;
+  htmlCode: string;
+  createdAt: number;
+}
 
 export interface WidgetState {
   id: WidgetId;
@@ -47,6 +113,7 @@ export interface JarvisConfig {
   visionRelay: string;
   autoSpeak: boolean;
   voiceId: string;
+  proactiveCopilot?: boolean;
 }
 
 export interface VisualCapture {
@@ -97,7 +164,7 @@ export interface JarvisAppResponse {
   mode?: string;
   status?: string;
   ui_switch?: UiMode;
-  ui_action?: string;
+  ui_action?: Mark4UiAction | (string & {});
   widget_payload?: Record<string, unknown>;
   timer_seconds?: number;
   timer_label?: string;

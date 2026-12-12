@@ -4,6 +4,7 @@ import {
   AppWindow,
   Atom,
   BookOpen,
+  Box,
   Briefcase,
   Calculator,
   Camera,
@@ -17,7 +18,10 @@ import {
   FileText,
   Flame,
   GraduationCap,
+  Hammer,
+  Hand,
   ImagePlus,
+  Layers,
   LineChart,
   Monitor,
   NotebookPen,
@@ -25,7 +29,10 @@ import {
   Play,
   Radio,
   Repeat,
+  ScanEye,
+  Scissors,
   Search,
+  Shield,
   Sparkles,
   Target,
   Timer,
@@ -38,6 +45,7 @@ import type { PersonaMode, ThemeId, WidgetId } from '../types/jarvis';
 
 export type FeatureCategory =
   | 'all'
+  | 'mark4'
   | 'widgets'
   | 'spotify'
   | 'study'
@@ -56,7 +64,11 @@ export interface FeatureAction {
     | 'upload_photo'
     | 'toggle_wake'
     | 'close_widgets'
-    | 'open_drawer';
+    | 'open_drawer'
+    | 'hand_tracking'
+    | 'air_draw'
+    | 'diagnostics'
+    | 'visor_hud';
   widgetId?: WidgetId;
   widgetPayload?: Record<string, unknown>;
   persona?: PersonaMode;
@@ -76,6 +88,106 @@ interface FeatureCardSpec {
 }
 
 const FEATURE_CATALOG: FeatureCardSpec[] = [
+  // MARK IV — IRON MAN STARK LAB SYSTEMS
+  {
+    id: 'm4_hands',
+    category: 'mark4',
+    categoryLabel: 'Mark IV Hands',
+    title: 'Mid-Air 3D Hand Gesture Tracking',
+    description: '21-landmark MediaPipe tracking: pinch rotate, 2-hand explode, fist snap & palm swipe.',
+    examples: ['Turn on hand tracking', 'Control with my hands', 'Stop hand tracking'],
+    icon: Hand,
+    action: { type: 'hand_tracking' },
+  },
+  {
+    id: 'm4_airdraw',
+    category: 'mark4',
+    categoryLabel: 'Mark IV Optics',
+    title: 'Holographic Air-Draw & AI Solver',
+    description: 'Point index finger to write equations in mid-air, Peace sign lifts pen, then Solve!',
+    examples: ['Air draw mode', 'Start air draw', 'Solve this'],
+    icon: PenTool,
+    action: { type: 'air_draw' },
+  },
+  {
+    id: 'm4_hololab',
+    category: 'mark4',
+    categoryLabel: 'Iron Man 2 CAD',
+    title: 'Badassium 3D CAD Hologram Workbench',
+    description: 'Explodable Arc Reactor, Turbine, Helmet, Gearbox, 3D Geometry + .STL/.OBJ/.GLB loader.',
+    examples: ['Open hologram lab', 'Show arc reactor', 'Explode hologram'],
+    icon: Box,
+    action: { type: 'widget', widgetId: 'holo_lab', widgetPayload: { model: 'arc_reactor' } },
+  },
+  {
+    id: 'm4_slice',
+    category: 'mark4',
+    categoryLabel: 'CAD Shaders',
+    title: 'Laser Slicer & X-Ray / Thermal Shaders',
+    description: 'Real WebGL laser cross-section slicing plus Hologram, Wireframe, X-Ray & Thermal shaders.',
+    examples: ['Slice hologram', 'X-ray mode', 'Thermal shader'],
+    icon: Scissors,
+    action: {
+      type: 'widget',
+      widgetId: 'holo_lab',
+      widgetPayload: { model: 'repulsor_turbine', shader: 'thermal', sliceEnabled: true },
+    },
+  },
+  {
+    id: 'm4_explode',
+    category: 'mark4',
+    categoryLabel: 'CAD Explode',
+    title: 'Exploded View Stark Helmet / Gearbox',
+    description: 'Separates every armor plate or extruded gear tooth with live 2D leader callouts.',
+    examples: ['Show helmet explode', 'Open planetary gearbox', 'Reassemble hologram'],
+    icon: Layers,
+    action: {
+      type: 'widget',
+      widgetId: 'holo_lab',
+      widgetPayload: { model: 'mark_helmet', explode: 0.78 },
+    },
+  },
+  {
+    id: 'm4_forge',
+    category: 'mark4',
+    categoryLabel: 'Iron Man 1 Lab',
+    title: 'Hologram Forge (Physics & AI App Studio)',
+    description: 'Projectile, RK4 Pendulum, Wave Tank, Gravity Orbits + live AI custom widget compiler!',
+    examples: ['Open hologram forge', 'Simulate double pendulum', 'Build a French quiz widget'],
+    icon: Hammer,
+    action: { type: 'widget', widgetId: 'forge', widgetPayload: { preset: 'pendulum' } },
+  },
+  {
+    id: 'm4_diag',
+    category: 'mark4',
+    categoryLabel: 'Iron Man 1 Sweep',
+    title: 'Pre-Flight Full-System Diagnostics Sweep',
+    description: 'Horizontal laser scan testing n8n latency, CPU/RAM/Power, Vision, Spotify, WebGL & Mic.',
+    examples: ['Run diagnostics', 'Pre-flight check', 'Check power levels'],
+    icon: Activity,
+    action: { type: 'diagnostics' },
+  },
+  {
+    id: 'm4_ar',
+    category: 'mark4',
+    categoryLabel: 'Iron Man 2 AR',
+    title: 'AR Blueprint Telemetry & Pin Scanner',
+    description: 'Live camera AR targeting reticle that scans objects and pins AI callout labels in 2D.',
+    examples: ['Render telemetry', 'AR blueprint mode', 'Scan desk'],
+    icon: ScanEye,
+    action: { type: 'widget', widgetId: 'ar_telemetry' },
+  },
+  {
+    id: 'm4_visor',
+    category: 'mark4',
+    categoryLabel: 'Iron Man 3 HUD',
+    title: 'Mark 42 Helmet Visor & Proactive Co-Pilot',
+    description: 'Translucent curved peripheral power/RAM arcs, compass bar & battery/deadline alerts.',
+    examples: ['Engage Mark 42', 'Helmet HUD mode', 'Turn off visor'],
+    icon: Shield,
+    action: { type: 'visor_hud' },
+  },
+
   // 12 HOLOGRAPHIC WIDGETS
   {
     id: 'w_calc',
@@ -420,7 +532,8 @@ const FEATURE_CATALOG: FeatureCardSpec[] = [
 
 const CATEGORY_TABS: Array<{ id: FeatureCategory; label: string }> = [
   { id: 'all', label: 'All' },
-  { id: 'widgets', label: '🧩 Widgets (12)' },
+  { id: 'mark4', label: '⚡ Iron Man Mark IV Lab (NEW)' },
+  { id: 'widgets', label: '🧩 Widgets (15)' },
   { id: 'spotify', label: '🎵 Spotify & Media' },
   { id: 'study', label: '📚 Study & Exam Hacks' },
   { id: 'laptop', label: '💻 Laptop, PW & Browser' },
@@ -475,7 +588,7 @@ export function FeaturesModal({
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
               <Sparkles size={17} style={{ color: 'var(--accent)' }} />
               <h2 className="modal-title" style={{ fontSize: 16 }}>
-                J.A.R.V.I.S. MARK III — NEURAL CAPABILITIES & VOICE MATRIX
+                J.A.R.V.I.S. MARK IV — STARK LAB & NEURAL MATRIX
               </h2>
             </div>
             <p className="modal-sub" style={{ marginTop: 3 }}>

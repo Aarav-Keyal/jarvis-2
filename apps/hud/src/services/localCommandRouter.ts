@@ -1,5 +1,9 @@
 import type {
+  ForgePresetId,
+  HoloModelId,
+  HoloShaderMode,
   LocalActionPayload,
+  Mark4UiAction,
   PersonaMode,
   ThemeId,
   UiMode,
@@ -10,6 +14,7 @@ export interface LocalFastPathResult {
   handled: boolean;
   uiModeSwitch?: UiMode;
   openWidget?: { id: WidgetId; payload?: Record<string, unknown> };
+  mark4Action?: { action: Mark4UiAction; payload?: Record<string, unknown> };
   closeAllWidgets?: boolean;
   openFeaturesModal?: boolean;
   startTimer?: { seconds: number; label: string };
@@ -69,6 +74,156 @@ export function matchLocalFastPath(
       handled: true,
       closeAllWidgets: true,
       reply: 'All holographic widgets retracted. Zen viewport active, Sir.',
+    };
+  }
+
+  // 2.5 Iron Man Mark IV Stark Lab Fast-Path Commands
+  if (
+    /\b(?:turn off|stop|disable|exit)\s+(?:hand\s*tracking|gestures?|air\s*draw)\b/i.test(lower)
+  ) {
+    return {
+      handled: true,
+      mark4Action: { action: 'toggle_hand_tracking', payload: { enabled: false } },
+      reply: 'Hand tracking disengaged and optics camera released, Sir.',
+    };
+  }
+  if (
+    /\b(?:air\s*draw(?:\s+mode)?|draw\s+in\s+(?:the\s+)?air)\b/i.test(lower) &&
+    !/\bsolve\b/i.test(lower)
+  ) {
+    return {
+      handled: true,
+      mark4Action: { action: 'toggle_hand_tracking', payload: { enabled: true, airDraw: true } },
+      reply: 'Mid-Air Holographic Air-Draw mode active. Point with your index finger, Sir.',
+    };
+  }
+  if (
+    /\b(?:hand\s*tracking|gesture\s*mode|control\s+with\s+(?:my\s+)?hands)\b/i.test(lower)
+  ) {
+    return {
+      handled: true,
+      mark4Action: { action: 'toggle_hand_tracking', payload: { enabled: true } },
+      reply: 'MediaPipe dual-hand hologram tracking calibrated, Sir.',
+    };
+  }
+
+  // Hologram Explode / Reassemble / Slice / Shader controls
+  if (/\b(?:explode|pull apart|separate parts)\b.*?\b(?:hologram|model|assembly|reactor|turbine|helmet|parts)?\b/i.test(lower) && /\b(?:hologram|explode|pull apart|separate parts)\b/i.test(lower)) {
+    return {
+      handled: true,
+      mark4Action: { action: 'explode_hologram', payload: { explode: 1.0 } },
+      reply: 'Expanding 3D holographic assembly layers, Sir.',
+    };
+  }
+  if (/\b(?:reassemble|put back together|snap back|collapse\s+hologram)\b/i.test(lower)) {
+    return {
+      handled: true,
+      mark4Action: { action: 'reassemble_hologram', payload: { explode: 0.0 } },
+      reply: 'Reassembling 3D hologram structure, Sir.',
+    };
+  }
+  if (/\b(?:slice\s+hologram|cross\s*section|laser\s+cut|cut\s+hologram)\b/i.test(lower)) {
+    const turnOff = /\b(?:off|disable|stop)\b/i.test(lower);
+    return {
+      handled: true,
+      mark4Action: { action: 'slice_hologram', payload: { enabled: !turnOff, height: 0 } },
+      reply: turnOff ? 'Laser cross-section slicer disengaged, Sir.' : 'Engaging holographic laser cross-section slicer, Sir.',
+    };
+  }
+  if (/\b(?:x-?ray|thermal|wireframe|hologram)\s+(?:mode|shader|view)\b/i.test(lower)) {
+    const shader: HoloShaderMode = /x-?ray/i.test(lower)
+      ? 'xray'
+      : /thermal/i.test(lower)
+        ? 'thermal'
+        : /wireframe/i.test(lower)
+          ? 'wireframe'
+          : 'hologram';
+    return {
+      handled: true,
+      mark4Action: { action: 'set_holo_shader', payload: { shader } },
+      reply: `Switching 3D inspection optics to ${shader.toUpperCase()} shader, Sir.`,
+    };
+  }
+
+  // Badassium 3D CAD Hologram Lab models
+  if (
+    /\b(?:hologram\s*lab|holo\s*lab|3d\s*lab|badassium(?:\s+lab)?|arc\s*reactor|repulsor\s*turbine|jet\s*turbine|stark\s*helmet|iron\s*man\s*helmet|planetary\s*gear|gearbox|3d\s*geometry|platonic\s*solids|solar\s*(?:orrery|system\s*model))\b/i.test(
+      lower
+    ) &&
+    (WIDGET_VERB.test(lower) || /\b(holo\s*lab|hologram\s*lab|badassium|arc\s*reactor|turbine|gearbox|orrery)\b/i.test(lower))
+  ) {
+    let model: HoloModelId = 'arc_reactor';
+    if (/turbine/i.test(lower)) model = 'repulsor_turbine';
+    else if (/helmet/i.test(lower)) model = 'mark_helmet';
+    else if (/gear/i.test(lower)) model = 'planetary_gear';
+    else if (/geometry|platonic/i.test(lower)) model = 'geometry_solids';
+    else if (/orrery|solar/i.test(lower)) model = 'solar_orrery';
+    return {
+      handled: true,
+      openWidget: { id: 'holo_lab', payload: { model } },
+      reply: 'Projecting Badassium 3D CAD Hologram Workbench, Sir.',
+    };
+  }
+
+  // Hologram Forge Built-in Physics Presets (Custom prompts fall through to n8n AI!)
+  if (
+    /\b(?:hologram\s*forge|forge\s*studio)\b/i.test(lower) ||
+    /\bsimulate\s+(?:a\s+)?(?:projectile|pendulum|double\s*pendulum|waves?|interference|orbits?|gravity)\b/i.test(lower)
+  ) {
+    let preset: ForgePresetId = 'projectile';
+    if (/pendulum/i.test(lower)) preset = 'pendulum';
+    else if (/wave|interference/i.test(lower)) preset = 'wave_interference';
+    else if (/orbit|gravity/i.test(lower)) preset = 'gravity_orbits';
+    return {
+      handled: true,
+      openWidget: { id: 'forge', payload: { preset } },
+      reply: `Booting J.A.R.V.I.S. Hologram Forge (${preset.replace('_', ' ')}), Sir.`,
+    };
+  }
+
+  // Iron Man 1 Full-Screen Pre-Flight Diagnostics Sweep
+  if (
+    /\b(?:run\s+(?:system\s+)?diagnostics|pre-?flight\s*(?:check|sweep|diagnostics)|system\s+scan|check\s+power\s+levels|diagnostics\s+sweep)\b/i.test(
+      lower
+    )
+  ) {
+    return {
+      handled: true,
+      mark4Action: { action: 'start_diagnostics_sweep' },
+      reply: 'Initiating full-spectrum Mark IV pre-flight diagnostics sweep, Sir.',
+    };
+  }
+
+  // Iron Man 2 Live AR Blueprint Telemetry
+  if (
+    /\b(?:render\s+telemetry|ar\s*(?:mode|scanner|blueprint|telemetry)|scan\s+desk)\b/i.test(lower)
+  ) {
+    return {
+      handled: true,
+      openWidget: { id: 'ar_telemetry' },
+      reply: 'Activating Iron Man 2 AR Blueprint Telemetry optics, Sir.',
+    };
+  }
+
+  // Iron Man 3 Mark 42 Helmet Visor HUD
+  if (
+    /\b(?:turn\s+off|disable|disengage|hide)\s+(?:mark\s*42|helmet\s*hud|visor(?:\s+mode|\s+hud)?)\b/i.test(
+      lower
+    )
+  ) {
+    return {
+      handled: true,
+      mark4Action: { action: 'toggle_visor_hud', payload: { enabled: false } },
+      reply: 'Mark 42 helmet visor HUD retracted, Sir.',
+    };
+  }
+  if (
+    /\b(?:engage\s+mark\s*42|mark\s*42|helmet\s*hud|visor\s*(?:mode|hud))\b/i.test(lower)
+  ) {
+    return {
+      handled: true,
+      mark4Action: { action: 'toggle_visor_hud', payload: { enabled: true } },
+      reply: 'Mark 42 Helmet Visor telemetry engaged, Sir.',
     };
   }
 

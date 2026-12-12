@@ -10,6 +10,7 @@ export const STORAGE_KEYS = {
   uiMode: 'j2_uiMode',
   persona: 'j2_persona',
   theme: 'j2_theme',
+  proactiveCopilot: 'j2_proactiveCopilot',
 } as const;
 
 export const PUBLIC_PWA_URL = 'https://aarav-keyal.github.io/jarvis-2/';
@@ -43,6 +44,7 @@ export function getSafeDefaultConfig(): JarvisConfig {
     visionRelay: localHost ? 'http://127.0.0.1:8010' : '',
     autoSpeak: true,
     voiceId: DEFAULT_ELEVENLABS_VOICE_ID,
+    proactiveCopilot: true,
   };
 }
 
@@ -54,6 +56,7 @@ export function loadStoredConfig(): JarvisConfig {
   const storedVision = localStorage.getItem(STORAGE_KEYS.visionRelay);
   const storedSpeak = localStorage.getItem(STORAGE_KEYS.autoSpeak);
   const storedVoice = localStorage.getItem(STORAGE_KEYS.voiceId);
+  const storedCopilot = localStorage.getItem(STORAGE_KEYS.proactiveCopilot);
 
   return {
     n8nBase: (storedN8n || defaults.n8nBase).trim().replace(/\/+$/, ''),
@@ -62,6 +65,7 @@ export function loadStoredConfig(): JarvisConfig {
     visionRelay: (storedVision !== null ? storedVision : defaults.visionRelay).trim().replace(/\/+$/, ''),
     autoSpeak: storedSpeak !== null ? storedSpeak !== 'false' : defaults.autoSpeak,
     voiceId: (storedVoice || defaults.voiceId).trim(),
+    proactiveCopilot: storedCopilot !== null ? storedCopilot !== 'false' : true,
   };
 }
 
@@ -73,6 +77,7 @@ export function saveStoredConfig(cfg: JarvisConfig): JarvisConfig {
     visionRelay: (cfg.visionRelay || '').trim().replace(/\/+$/, ''),
     autoSpeak: Boolean(cfg.autoSpeak),
     voiceId: (cfg.voiceId || DEFAULT_ELEVENLABS_VOICE_ID).trim(),
+    proactiveCopilot: cfg.proactiveCopilot !== false,
   };
   localStorage.setItem(STORAGE_KEYS.n8nBase, normalized.n8nBase);
   localStorage.setItem(STORAGE_KEYS.token, normalized.token);
@@ -80,5 +85,6 @@ export function saveStoredConfig(cfg: JarvisConfig): JarvisConfig {
   localStorage.setItem(STORAGE_KEYS.visionRelay, normalized.visionRelay);
   localStorage.setItem(STORAGE_KEYS.autoSpeak, String(normalized.autoSpeak));
   localStorage.setItem(STORAGE_KEYS.voiceId, normalized.voiceId);
+  localStorage.setItem(STORAGE_KEYS.proactiveCopilot, String(normalized.proactiveCopilot !== false));
   return normalized;
 }

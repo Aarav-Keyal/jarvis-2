@@ -1,30 +1,41 @@
+import { useState } from 'react';
 import {
   Activity,
   Atom,
+  Box,
   Calculator,
   Camera,
   Clock,
   Disc3,
+  Hammer,
   LineChart,
   NotebookPen,
   PenTool,
   Repeat,
+  ScanEye,
   Timer,
   Watch,
 } from 'lucide-react';
 import type {
   FocusTimerState,
+  ForgePresetId,
+  HoloModelId,
+  HoloShaderMode,
   JarvisConfig,
   LaptopVitalsResponse,
   MilestoneItem,
+  ThemeId,
   VisualCapture,
   WidgetId,
   WidgetState,
 } from '../types/jarvis';
+import { ArTelemetryWidget } from './ArTelemetryWidget';
 import { CalculatorWidget } from './CalculatorWidget';
 import { ClockRadarWidget } from './ClockRadarWidget';
 import { ConverterWidget } from './ConverterWidget';
 import { FocusTimerWidget } from './FocusTimerWidget';
+import { HologramForgeWidget } from './HologramForgeWidget';
+import { HoloLabWidget } from './HoloLabWidget';
 import { MathGrapherWidget } from './MathGrapherWidget';
 import { MusicDeckWidget } from './MusicDeckWidget';
 import { PeriodicTableWidget } from './PeriodicTableWidget';
@@ -38,8 +49,10 @@ import { WidgetShell } from './WidgetShell';
 interface WidgetManagerProps {
   widgets: WidgetState[];
   config: JarvisConfig;
+  activeTheme: ThemeId;
   laptopOnline: boolean;
   visionOnline: boolean;
+  handTrackingActive: boolean;
   vitalsData: LaptopVitalsResponse | null;
   milestones: MilestoneItem[];
   timer: FocusTimerState;
@@ -54,6 +67,10 @@ interface WidgetManagerProps {
   onSaveScratchpadToVault: (content: string) => Promise<void>;
   onAskVisionImage: (prompt: string, capture: VisualCapture) => void;
   onOpenVisionStudio: () => void;
+  onToggleHandTracking: () => void;
+  onExplodeSynced: (value: number) => void;
+  onPromptForge: (prompt: string) => void;
+  onScanArFrame: (capture: VisualCapture) => Promise<string[]>;
   onToast: (msg: string, tone?: 'info' | 'ok' | 'warn' | 'err') => void;
 }
 
@@ -70,6 +87,9 @@ const WIDGET_META: Record<WidgetId, { title: string; width: number }> = {
   grapher: { title: '2D MATH GRAPHER', width: 330 },
   whiteboard: { title: 'HOLO WHITEBOARD', width: 350 },
   clock: { title: 'IST CLOCK & RADAR', width: 295 },
+  holo_lab: { title: 'BADASSIUM 3D HOLO LAB', width: 580 },
+  forge: { title: 'HOLOGRAM FORGE STUDIO', width: 520 },
+  ar_telemetry: { title: 'AR BLUEPRINT SCANNER', width: 390 },
 };
 
 function renderIcon(id: WidgetId) {
@@ -98,6 +118,12 @@ function renderIcon(id: WidgetId) {
       return <PenTool size={13} />;
     case 'clock':
       return <Clock size={13} />;
+    case 'holo_lab':
+      return <Box size={13} />;
+    case 'forge':
+      return <Hammer size={13} />;
+    case 'ar_telemetry':
+      return <ScanEye size={13} />;
   }
 }
 
@@ -128,8 +154,10 @@ export function getSmartWidgetSlot(
 export function WidgetManager({
   widgets,
   config,
+  activeTheme,
   laptopOnline,
   visionOnline,
+  handTrackingActive,
   vitalsData,
   milestones,
   timer,
@@ -144,8 +172,14 @@ export function WidgetManager({
   onSaveScratchpadToVault,
   onAskVisionImage,
   onOpenVisionStudio,
+  onToggleHandTracking,
+  onExplodeSynced,
+  onPromptForge,
+  onScanArFrame,
   onToast,
 }: WidgetManagerProps) {
+  const [expandedMap, setExpandedMap] = useState<Partial<Record<WidgetId, boolean>>>({});
+
   const openWidgets = widgets.filter((w) => w.open);
   if (!openWidgets.length) return null;
 
@@ -153,9 +187,19 @@ export function WidgetManager({
     <div className="widget-layer">
       {openWidgets.map((w, idx) => {
         const meta = WIDGET_META[w.id];
-        const fallback = getSmartWidgetSlot(idx, meta.width);
-        const x = w.x ?? fallback.x;
-        const y = w.y ?? fallback.y;
+        const isExpanded = Boolean(expandedMap[w.id]);
+        const effectiveMaxW =
+          typeof window !== 'undefined' ? Math.max(300, window.innerWidth - 36) : 920;
+        const dynamicWidth =
+          isExpanded && w.id === 'holo_lab'
+            ? Math.min(920, effectiveMaxW)
+            : isExpanded && w.id === 'forge'
+              ? Math.min(840, effectiveMaxW)
+              : meta.width;
+
+        const fallback = getSmartWidgetSlot(idx, dynamicWidth);
+        const x = isExpanded ? Math.max(18, Math.round((window.innerWidth - dynamicWidth) / 2)) : (w.x ?? fallback.x);
+        const y = isExpanded ? 70 : (w.y ?? fallback.y);
 
         return (
           <WidgetShell
@@ -167,7 +211,7 @@ export function WidgetManager({
             x={x}
             y={y}
             zIndex={w.zIndex}
-            width={meta.width}
+            width={dynamicWidth}
             onFocus={onFocusWidget}
             onMove={onMoveWidget}
             onToggleMinimize={onToggleMinimize}
@@ -243,6 +287,65 @@ export function WidgetManager({
               />
             )}
             {w.id === 'clock' && <ClockRadarWidget milestones={milestones} />}
+            {w.id === 'holo_lab' && (
+              <HoloLabWidget
+                activeTheme={activeTheme}
+                handTrackingActive={handTrackingActive}
+                externalModel={w.payload?.model as HoloModelId | undefined}
+                externalShader={w.payload?.shader as HoloShaderMode | undefined}
+                externalExplode={
+                  typeof w.payload?.explode === 'number' ? w.payload.explode : undefined
+                }
+                externalSliceEnabled={
+                  typeof w.payload?.sliceEnabled === 'boolean'
+                    ? w.payload.sliceEnabled
+                    : undefined
+                }
+                externalSliceHeight={
+                  typeof w.payload?.sliceHeight === 'number'
+                    ? w.payload.sliceHeight
+                    : undefined
+                }
+                expanded={isExpanded}
+                onToggleExpand={() =>
+                  setExpandedMap((m) => ({ ...m, holo_lab: !m.holo_lab }))
+                }
+                onToggleHandTracking={onToggleHandTracking}
+                onExplodeChange={onExplodeSynced}
+                onAskAboutModel={(msgPrompt, cap) => onAskVisionImage(msgPrompt, cap)}
+                onToast={onToast}
+              />
+            )}
+            {w.id === 'forge' && (
+              <HologramForgeWidget
+                initialPreset={w.payload?.preset as ForgePresetId | undefined}
+                customHtmlCode={
+                  typeof w.payload?.html_code === 'string'
+                    ? w.payload.html_code
+                    : typeof w.payload?.html === 'string'
+                      ? w.payload.html
+                      : undefined
+                }
+                customTitle={typeof w.payload?.title === 'string' ? w.payload.title : undefined}
+                customPrompt={typeof w.payload?.prompt === 'string' ? w.payload.prompt : undefined}
+                expanded={isExpanded}
+                onToggleExpand={() => setExpandedMap((m) => ({ ...m, forge: !m.forge }))}
+                onPromptForge={onPromptForge}
+                onToast={onToast}
+              />
+            )}
+            {w.id === 'ar_telemetry' && (
+              <ArTelemetryWidget
+                config={config}
+                visionOnline={visionOnline}
+                externalPins={
+                  Array.isArray(w.payload?.pins)
+                    ? (w.payload?.pins as string[])
+                    : undefined
+                }
+                onScanArFrame={onScanArFrame}
+              />
+            )}
           </WidgetShell>
         );
       })}

@@ -214,6 +214,7 @@ export class HolographicSphereEngine {
 
   private pointerTarget = new THREE.Vector2(0, 0);
   private pointerSmooth = new THREE.Vector2(0, 0);
+  private handSpinVel = new THREE.Vector2(0, 0);
   private smoothBass = 0;
   private smoothMid = 0;
   private smoothHigh = 0;
@@ -738,6 +739,15 @@ export class HolographicSphereEngine {
     );
   }
 
+  /**
+   * Apply direct mid-air gesture spin from MediaPipe hand pinch tracking.
+   */
+  public applyHandSpin(dx: number, dy: number): void {
+    this.handSpinVel.x = Math.max(-6, Math.min(6, this.handSpinVel.x + dx * 12));
+    this.handSpinVel.y = Math.max(-4, Math.min(4, this.handSpinVel.y + dy * 10));
+    this.chromaticPulse = Math.max(this.chromaticPulse, 0.25);
+  }
+
   public resize(width: number, height: number): void {
     this.width = Math.max(200, Math.round(width));
     this.height = Math.max(200, Math.round(height));
@@ -816,6 +826,17 @@ export class HolographicSphereEngine {
 
       this.holoRoot.position.y = this.currentHoloY;
       this.holoRoot.scale.setScalar(this.currentHoloScale);
+
+      if (this.handSpinVel.lengthSq() > 0.0001) {
+        this.holoRoot.rotation.y += this.handSpinVel.x * dt;
+        this.holoRoot.rotation.x = Math.max(
+          -0.9,
+          Math.min(0.9, this.holoRoot.rotation.x + this.handSpinVel.y * dt)
+        );
+        this.handSpinVel.multiplyScalar(Math.exp(-dt * 4.5));
+      } else {
+        this.holoRoot.rotation.x *= Math.exp(-dt * 0.6);
+      }
 
       this.pointerSmooth.lerp(this.pointerTarget, Math.min(1, dt * 4.5));
       const camDriftX = Math.sin(elapsed * 0.35) * 0.09;

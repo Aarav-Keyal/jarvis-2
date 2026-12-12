@@ -64,9 +64,18 @@ export function HolographicSphere({
       engineRef.current?.setPointer(nx, ny);
     };
 
+    const handleHandSpin = (e: Event) => {
+      const detail = (e as CustomEvent<{ dx: number; dy: number }>).detail;
+      if (detail) {
+        engineRef.current?.applyHandSpin(detail.dx, detail.dy);
+      }
+    };
+
     window.addEventListener('pointermove', handlePointerMove, { passive: true });
+    window.addEventListener('jarvis:sphere-spin', handleHandSpin);
     return () => {
       window.removeEventListener('pointermove', handlePointerMove);
+      window.removeEventListener('jarvis:sphere-spin', handleHandSpin);
       engine?.dispose();
       engineRef.current = null;
     };
