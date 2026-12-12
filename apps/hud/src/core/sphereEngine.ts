@@ -216,8 +216,10 @@ export class HolographicSphereEngine {
   private pointerSmooth = new THREE.Vector2(0, 0);
   private handTargetVelY = 0;
   private handTargetVelX = 0;
+  private handTargetVelZ = 0;
   private manualRotY = 0;
   private manualRotX = 0;
+  private manualRotZ = 0;
   private handScaleOffset = 0;
   private handActiveUntil = 0;
   private ringExpandFactor = 0;
@@ -746,28 +748,38 @@ export class HolographicSphereEngine {
   }
 
   /**
-   * Apply direct mid-air gesture rotation + zero-gravity inertia + optional Z scale depth.
+   * Apply direct 6-DOF mid-air gesture rotation (Pitch/Yaw/Roll) + inertia + depth zoom.
    */
   public applyHandRotation(
     dx: number,
     dy: number,
     depthDelta = 0,
-    ringExpand = 0
+    ringExpand = 0,
+    dRoll = 0
   ): void {
-    this.handActiveUntil = performance.now() + 240;
+    this.handActiveUntil = performance.now() + 260;
     this.handTargetVelY = Math.max(-9, Math.min(9, this.handTargetVelY + dx * 6.5));
     this.handTargetVelX = Math.max(-7, Math.min(7, this.handTargetVelX + dy * 5.2));
+    this.handTargetVelZ = Math.max(-7, Math.min(7, this.handTargetVelZ + dRoll * 5.0));
+
     this.manualRotY += dx * 4.2;
     this.manualRotX = Math.max(-1.35, Math.min(1.35, this.manualRotX + dy * 3.2));
+    this.manualRotZ = Math.max(-1.6, Math.min(1.6, this.manualRotZ + dRoll * 1.65));
 
     if (depthDelta !== 0) {
-      const targetOffset = Math.max(-0.22, Math.min(0.32, -depthDelta));
-      this.handScaleOffset += (targetOffset - this.handScaleOffset) * 0.35;
+      const targetOffset = Math.max(-0.24, Math.min(0.34, this.handScaleOffset - depthDelta * 0.45));
+      this.handScaleOffset += (targetOffset - this.handScaleOffset) * 0.55;
     }
     if (ringExpand > 0) {
       this.ringExpandFactor = Math.max(0, Math.min(1, ringExpand));
     }
     this.chromaticPulse = Math.max(this.chromaticPulse, 0.24);
+  }
+
+  public triggerKineticPulse(intensity = 0.85): void {
+    this.triggerShockwave();
+    this.chromaticPulse = Math.max(this.chromaticPulse, Math.min(1, intensity));
+    this.ringExpandFactor = Math.max(this.ringExpandFactor, Math.min(0.85, intensity * 0.55));
   }
 
   public applyHandSpin(dx: number, dy: number): void {
@@ -777,7 +789,9 @@ export class HolographicSphereEngine {
   public resetOrientation(): void {
     this.handTargetVelY = 0;
     this.handTargetVelX = 0;
+    this.handTargetVelZ = 0;
     this.manualRotX = 0;
+    this.manualRotZ = 0;
     this.handScaleOffset = 0;
     this.ringExpandFactor = 0;
     this.chromaticPulse = 0.8;
@@ -786,11 +800,11 @@ export class HolographicSphereEngine {
   public brakeRotation(): void {
     this.handTargetVelY *= 0.15;
     this.handTargetVelX *= 0.15;
+    this.handTargetVelZ *= 0.15;
   }
 
   public applyPunchShockwave(): void {
-    this.triggerShockwave();
-    this.chromaticPulse = 1.0;
+    this.triggerKineticPulse(1.0);
     this.handScaleOffset = 0.14;
     this.ringExpandFactor = 0.65;
   }
@@ -887,19 +901,23 @@ export class HolographicSphereEngine {
         -1.35,
         Math.min(1.35, this.manualRotX + this.handTargetVelX * dt)
       );
+      this.manualRotZ = Math.max(
+        -1.6,
+        Math.min(1.6, this.manualRotZ + this.handTargetVelZ * dt)
+      );
 
       // Silky zero-gravity Stark inertia (~0.91 per 60Hz frame)
       const inertiaDecay = Math.pow(0.91, dt * 60);
       this.handTargetVelY *= inertiaDecay;
       this.handTargetVelX *= inertiaDecay;
+      this.handTargetVelZ *= inertiaDecay;
 
       if (!isHandRotating) {
         this.handScaleOffset *= Math.exp(-dt * 1.4);
         this.ringExpandFactor *= Math.exp(-dt * 2.2);
       }
 
-      this.holoRoot.rotation.y = this.manualRotY;
-      this.holoRoot.rotation.x = this.manualRotX;
+      this.holoRoot.rotation.set(this.manualRotX, this.manualRotY, this.manualRotZ);
       this.holoRoot.scale.setScalar(
         Math.max(0.75, Math.min(1.32, this.currentHoloScale + this.handScaleOffset))
       );

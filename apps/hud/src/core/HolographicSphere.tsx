@@ -71,6 +71,7 @@ export function HolographicSphere({
           dy: number;
           depthDelta?: number;
           ringExpand?: number;
+          dRoll?: number;
         }>
       ).detail;
       if (detail) {
@@ -78,9 +79,15 @@ export function HolographicSphere({
           detail.dx,
           detail.dy,
           detail.depthDelta ?? 0,
-          detail.ringExpand ?? 0
+          detail.ringExpand ?? 0,
+          detail.dRoll ?? 0
         );
       }
+    };
+
+    const handleHandPulse = (e: Event) => {
+      const intensity = (e as CustomEvent<{ intensity?: number }>).detail?.intensity ?? 0.85;
+      engineRef.current?.triggerKineticPulse(intensity);
     };
 
     const handleHandReset = () => {
@@ -100,12 +107,14 @@ export function HolographicSphere({
     window.addEventListener('jarvis:sphere-reset', handleHandReset);
     window.addEventListener('jarvis:sphere-brake', handleHandBrake);
     window.addEventListener('jarvis:sphere-punch', handleHandPunch);
+    window.addEventListener('jarvis:sphere-pulse', handleHandPulse);
     return () => {
       window.removeEventListener('pointermove', handlePointerMove);
       window.removeEventListener('jarvis:sphere-spin', handleHandSpin);
       window.removeEventListener('jarvis:sphere-reset', handleHandReset);
       window.removeEventListener('jarvis:sphere-brake', handleHandBrake);
       window.removeEventListener('jarvis:sphere-punch', handleHandPunch);
+      window.removeEventListener('jarvis:sphere-pulse', handleHandPulse);
       engine?.dispose();
       engineRef.current = null;
     };

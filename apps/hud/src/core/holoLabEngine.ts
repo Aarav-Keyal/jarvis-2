@@ -413,11 +413,38 @@ export class HoloLabEngine {
   }
 
   public applyHandRotate(dx: number, dy: number): void {
+    this.applyHandTransform(dx, dy, 0, 0, 0);
+  }
+
+  public applyHandTransform(
+    dx: number,
+    dy: number,
+    dRoll = 0,
+    explodeDelta = 0,
+    sliceDelta = 0
+  ): { explode: number; sliceY: number; sliceEnabled: boolean } {
     this.assemblyRoot.rotation.y += dx * 4.5;
     this.assemblyRoot.rotation.x = Math.max(
       -1.2,
       Math.min(1.2, this.assemblyRoot.rotation.x + dy * 3.5)
     );
+    if (dRoll !== 0) {
+      this.assemblyRoot.rotation.z = Math.max(
+        -1.5,
+        Math.min(1.5, this.assemblyRoot.rotation.z + dRoll * 1.8)
+      );
+    }
+    if (explodeDelta !== 0) {
+      this.setExplode(this.targetExplode + explodeDelta);
+    }
+    if (sliceDelta !== 0) {
+      this.setSlice(true, this.sliceY + sliceDelta);
+    }
+    return {
+      explode: this.targetExplode,
+      sliceY: this.sliceY,
+      sliceEnabled: this.sliceEnabled,
+    };
   }
 
   public captureSnapshotDataUrl(): string | null {
@@ -431,6 +458,13 @@ export class HoloLabEngine {
     const next = HOLO_PRESETS[(idx + 1) % HOLO_PRESETS.length]!;
     this.loadPreset(next.id);
     return next.id;
+  }
+
+  public cyclePresetPrev(): HoloModelId {
+    const idx = HOLO_PRESETS.findIndex((p) => p.id === this.activeModelId);
+    const prev = HOLO_PRESETS[(idx - 1 + HOLO_PRESETS.length) % HOLO_PRESETS.length]!;
+    this.loadPreset(prev.id);
+    return prev.id;
   }
 
   private clearAssembly(): void {

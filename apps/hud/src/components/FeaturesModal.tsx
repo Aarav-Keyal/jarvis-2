@@ -101,6 +101,17 @@ const FEATURE_CATALOG: FeatureCardSpec[] = [
     action: { type: 'live' },
   },
   {
+    id: 'm4_spatial_6dof',
+    category: 'mark4',
+    categoryLabel: 'Mark IV.3 6-DOF Engine',
+    title: 'Natural 6-DOF Spatial Gestures (1,500+ Compositional Engine)',
+    description:
+      'Common-sense Iron Man physics: Grab/Move, Twist Wrist Roll, Push/Pull Zoom, Lift/Lower Palm, Horizontal Flick, Spread/Squeeze, Clap Reset, L-Frame Stereo Shot, Stop Palm & Snap.',
+    examples: ['Enable stealth hand rotation', 'Twisting wrist rolls 3D core', 'Clap or Stop Palm'],
+    icon: Hand,
+    action: { type: 'hand_tracking' },
+  },
+  {
     id: 'm4_gestures',
     category: 'mark4',
     categoryLabel: 'Mark IV.2 Gesture AI',

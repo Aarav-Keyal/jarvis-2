@@ -1,6 +1,13 @@
 import type { HandGestureType, HandLandmarkPoint, HandTelemetryFrame } from '../types/jarvis';
 import { cameraManager } from './cameraManager';
-import { classifySingleHandRaw, GestureStabilizer } from './handGestureClassifier';
+import {
+  classifySingleHandRaw,
+  formatBitmask,
+  GestureStabilizer,
+  poseToCompatGesture,
+} from './handGestureClassifier';
+import { buildGestureSignature } from './gestureGrammarRouter';
+import { SpatialTrajectoryEngine } from './spatialTrajectoryEngine';
 
 const MP_WASM_CDNS = [
   'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.4.0/wasm',
@@ -23,16 +30,20 @@ export interface HandTrackingCallbacks {
   onStatus?: (loading: boolean, active: boolean, error?: string, dualActive?: boolean) => void;
 }
 
+interface MediaPipeResult {
+  landmarks?: Array<Array<{ x: number; y: number; z?: number }>>;
+  handednesses?: Array<Array<{ categoryName?: string }>>;
+}
+
 interface MediaPipeLandmarker {
-  detectForVideo: (video: HTMLVideoElement, timestampMs: number) => {
-    landmarks?: Array<Array<{ x: number; y: number; z?: number }>>;
-  };
+  detectForVideo: (video: HTMLVideoElement, timestampMs: number) => MediaPipeResult;
   close?: () => void;
 }
 
 export class HandTrackingEngine {
   private landmarker: MediaPipeLandmarker | null = null;
   private stabilizer = new GestureStabilizer();
+  private spatial = new SpatialTrajectoryEngine();
 
   private frontStream: MediaStream | null = null;
   private sideStream: MediaStream | null = null;
@@ -46,16 +57,9 @@ export class HandTrackingEngine {
 
   private smoothedFront: HandLandmarkPoint[][] = [];
   private smoothedSide: HandLandmarkPoint[][] = [];
+  private frontHandednesses: string[] = [];
+  private sideHandednesses: string[] = [];
   private latestSideHands: HandLandmarkPoint[][] = [];
-
-  private prevHandPos: { x: number; y: number } | null = null;
-  private prevSource: 'front' | 'side' | null = null;
-  private prevWristX: number | null = null;
-  private lastSwipeAt = 0;
-
-  private twoHandStartDist: number | null = null;
-  private twoHandStartExplode = 0;
-  private externalExplodeValue = 0;
 
   private baseSideDepthX: number | null = null;
   private smoothDepthDelta = 0;
@@ -70,9 +74,7 @@ export class HandTrackingEngine {
   }
 
   public syncExternalExplode(val: number): void {
-    if (this.twoHandStartDist === null) {
-      this.externalExplodeValue = Math.max(0, Math.min(1, val));
-    }
+    this.spatial.syncExternalExplode(val);
   }
 
   public isRunning(): boolean {
@@ -110,7 +112,7 @@ export class HandTrackingEngine {
         const fileset = await vision.FilesetResolver.forVisionTasks(wasmUrl);
         for (const delegate of ['GPU', 'CPU'] as const) {
           try {
-            return await vision.HandLandmarker.createFromOptions(fileset, {
+            return (await vision.HandLandmarker.createFromOptions(fileset, {
               baseOptions: {
                 modelAssetPath: MP_MODEL_URL,
                 delegate,
@@ -120,7 +122,7 @@ export class HandTrackingEngine {
               minHandDetectionConfidence: 0.45,
               minHandPresenceConfidence: 0.45,
               minTrackingConfidence: 0.45,
-            });
+            })) as unknown as MediaPipeLandmarker;
           } catch (delErr) {
             lastErr = delErr;
           }
@@ -140,6 +142,7 @@ export class HandTrackingEngine {
     if (this.active) return true;
 
     this.stabilizer.reset();
+    this.spatial.reset();
     callbacks.onStatus?.(true, false, undefined, false);
 
     try {
@@ -157,7 +160,7 @@ export class HandTrackingEngine {
       this.frontVideo = fVid;
       cameraManager.registerLiveVideo('front', fVid);
 
-      // Optional Side Logitech Camera for dual-angle fusion & Z-depth
+      // Optional Side Logitech Camera for dual-angle fusion & real Z-depth
       const { hasDual } = await cameraManager.resolveRoleIds();
       if (hasDual) {
         const sStream = await cameraManager.openRoleStream('side', 640, 480);
@@ -232,6 +235,10 @@ export class HandTrackingEngine {
     return smoothed;
   }
 
+  private extractHandednesses(res?: MediaPipeResult): string[] {
+    return (res?.handednesses || []).map((list) => list?.[0]?.categoryName || '');
+  }
+
   private runLoop(): void {
     const step = () => {
       if (!this.active || !this.frontVideo || !this.landmarker) return;
@@ -246,9 +253,10 @@ export class HandTrackingEngine {
         try {
           const res = this.landmarker.detectForVideo(this.frontVideo, this.nextTimestampMs());
           this.smoothedFront = this.smoothLandmarks(res?.landmarks || [], this.smoothedFront, true);
+          this.frontHandednesses = this.extractHandednesses(res);
           updatedFront = true;
         } catch {
-          // Ignore transient frame decode error
+          // Ignore transient decode error
         }
       }
 
@@ -263,15 +271,23 @@ export class HandTrackingEngine {
         this.lastSideVideoTime = this.sideVideo.currentTime;
         try {
           const resSide = this.landmarker.detectForVideo(this.sideVideo, this.nextTimestampMs());
-          this.smoothedSide = this.smoothLandmarks(resSide?.landmarks || [], this.smoothedSide, false);
+          this.smoothedSide = this.smoothLandmarks(
+            resSide?.landmarks || [],
+            this.smoothedSide,
+            false
+          );
+          this.sideHandednesses = this.extractHandednesses(resSide);
           this.latestSideHands = this.smoothedSide;
         } catch {
-          // Ignore transient side frame decode error
+          // Ignore transient side decode error
         }
       }
 
       if (updatedFront) {
-        const frame = this.classifyDualCameraGestures(this.smoothedFront, this.latestSideHands);
+        const frame = this.classifyDualCameraSpatialGestures(
+          this.smoothedFront,
+          this.latestSideHands
+        );
         this.callbacks?.onFrame(frame);
       }
     };
@@ -279,7 +295,7 @@ export class HandTrackingEngine {
     this.rafId = requestAnimationFrame(step);
   }
 
-  private classifyDualCameraGestures(
+  private classifyDualCameraSpatialGestures(
     frontHands: HandLandmarkPoint[][],
     sideHands: HandLandmarkPoint[][]
   ): HandTelemetryFrame {
@@ -289,7 +305,8 @@ export class HandTrackingEngine {
     const hasFront = frontHands.length > 0;
     const hasSide = sideHands.length > 0;
     const activeHands = hasFront ? frontHands : sideHands;
-    const sourceRole: 'front' | 'side' = hasFront ? 'front' : 'side';
+    const mirrorChirality = hasFront;
+    const handLabels = hasFront ? this.frontHandednesses : this.sideHandednesses;
     const activeCameraRole: HandTelemetryFrame['activeCameraRole'] =
       hasFront && hasSide ? 'both' : hasFront ? 'front' : hasSide ? 'side' : 'none';
 
@@ -308,16 +325,29 @@ export class HandTrackingEngine {
 
     if (activeHands.length === 0) {
       this.stabilizer.reset();
-      this.prevHandPos = null;
-      this.prevSource = null;
-      this.prevWristX = null;
-      this.twoHandStartDist = null;
+      this.spatial.reset();
       return {
         handsCount: 0,
         dualActive,
         activeCameraRole,
         gesture: 'NONE',
         rawGesture: 'NONE',
+        pose: 'NONE',
+        fingerBitmask: 0,
+        fingerBitmaskLabel: formatBitmask(0),
+        fingerCurls: { thumb: 0.5, index: 0.5, middle: 0.5, ring: 0.5, pinky: 0.5 },
+        rollAngle: 0,
+        rollDeg: 0,
+        rollDelta: 0,
+        palmFacing: 'TOWARD_CAMERA',
+        handedness: 'RIGHT',
+        depthEstimate: 0,
+        trajectory: 'IDLE',
+        dualPrimitive: 'NONE',
+        compassDir: 'CENTER',
+        velocityMag: 0,
+        signature: 'RIGHT:NONE:IDLE@GLOBE_CORE',
+        actionLabel: 'Show Hand',
         punchImpulse: false,
         holdDurationMs: 0,
         palmScale: 0,
@@ -335,163 +365,146 @@ export class HandTrackingEngine {
     }
 
     const h0 = activeHands[0]!;
-    const wrist0 = h0[0];
     const indexTip0 = h0[8];
-    const c0 = classifySingleHandRaw(h0);
-    const pointer = indexTip0 ? { x: indexTip0.x, y: indexTip0.y } : c0.palmCenter;
+    const rawC0 = classifySingleHandRaw(h0, {
+      mirrorChirality,
+      mpHandedness: handLabels[0],
+    });
+    const trackPt0 =
+      rawC0.pose === 'OPEN_PALM' || rawC0.pose === 'STOP_PALM' || rawC0.pose === 'CUPPED_GRAB'
+        ? rawC0.palmCenter
+        : rawC0.pinchMid;
+    const pointer = indexTip0 ? { x: indexTip0.x, y: indexTip0.y } : rawC0.palmCenter;
 
-    if (this.prevSource !== null && this.prevSource !== sourceRole) {
-      this.prevHandPos = null;
-    }
-    this.prevSource = sourceRole;
+    let dualPrimitive: HandTelemetryFrame['dualPrimitive'] = 'NONE';
+    let explodeValue: number | null = null;
+    let steerRollDelta = 0;
 
-    // 1. Two-Hand Interaction (PINCH_GRAB, OK_SIGN, or OPEN_PALM across both hands -> Explode / Ring Expand)
+    let trajOut;
     if (activeHands.length >= 2) {
       const h1 = activeHands[1]!;
-      const c1 = classifySingleHandRaw(h1);
-      const activeSet = new Set<HandGestureType>(['PINCH_GRAB', 'OK_SIGN', 'OPEN_PALM']);
-      if (activeSet.has(c0.gesture) && activeSet.has(c1.gesture)) {
-        const pt0 = c0.gesture === 'OPEN_PALM' ? c0.palmCenter : c0.pinchMid;
-        const pt1 = c1.gesture === 'OPEN_PALM' ? c1.palmCenter : c1.pinchMid;
-        const d = Math.hypot(pt0.x - pt1.x, pt0.y - pt1.y);
-        if (this.twoHandStartDist === null) {
-          this.twoHandStartDist = d;
-          this.twoHandStartExplode = this.externalExplodeValue;
-        }
-        const deltaDist = d - this.twoHandStartDist;
-        const explodeValue = Math.max(0, Math.min(1, this.twoHandStartExplode + deltaDist * 2.5));
-        this.externalExplodeValue = explodeValue;
-        this.prevHandPos = null;
-
-        return {
-          handsCount: activeHands.length,
-          dualActive,
-          activeCameraRole,
-          gesture: 'TWO_HAND_EXPLODE',
-          rawGesture: 'TWO_HAND_EXPLODE',
-          punchImpulse: false,
-          holdDurationMs: 0,
-          palmScale: c0.palmScale,
-          pinchRatio: c0.pinchRatio,
-          fingersExtended: c0.fingersExtended,
-          handDelta: { dx: 0, dy: 0 },
-          pinchDelta: { dx: 0, dy: 0 },
-          depthDelta: this.smoothDepthDelta,
-          pointer,
-          explodeValue,
-          airDrawPoint: null,
-          palmSwipeDir: 0,
-          hands: activeHands,
-        };
-      }
+      const rawC1 = classifySingleHandRaw(h1, {
+        mirrorChirality,
+        mpHandedness: handLabels[1],
+      });
+      const trackPt1 =
+        rawC1.pose === 'OPEN_PALM' || rawC1.pose === 'STOP_PALM' || rawC1.pose === 'CUPPED_GRAB'
+          ? rawC1.palmCenter
+          : rawC1.pinchMid;
+      const dualRes = this.spatial.updateDual(rawC0, trackPt0, rawC1, trackPt1, now, sideWristX);
+      trajOut = dualRes.primary;
+      dualPrimitive = dualRes.dual.dualPrimitive;
+      explodeValue = dualRes.dual.explodeValue;
+      steerRollDelta = dualRes.dual.steerRollDelta;
+    } else {
+      trajOut = this.spatial.updateSingle(rawC0, trackPt0, now, sideWristX);
     }
-    this.twoHandStartDist = null;
 
-    // 2. Stabilize Single-Hand Pose via 5-Frame Majority Filter + Hold Timer + Punch Impulse
-    const { stableGesture, holdDurationMs, punchImpulse } = this.stabilizer.update(
-      c0.gesture,
-      c0.palmScale,
+    // Refine STOP_PALM when stationary OPEN_PALM is facing directly at camera
+    const refinedC0 =
+      trajOut.isStationary && rawC0.pose === 'OPEN_PALM' && rawC0.palmFacing === 'TOWARD_CAMERA'
+        ? classifySingleHandRaw(h0, {
+            mirrorChirality,
+            mpHandedness: handLabels[0],
+            isStationary: true,
+          })
+        : rawC0;
+
+    // 5-frame pose majority stabilization + punch detection
+    const { stablePose, stableGesture, holdDurationMs, punchImpulse } = this.stabilizer.update(
+      refinedC0.pose,
+      refinedC0.palmScale,
       now,
       sideWristX
     );
 
-    // 3. Detect Rapid Open-Palm Horizontal Swipe (PALM_FLICK)
-    let palmSwipeDir: -1 | 0 | 1 = 0;
-    if (stableGesture === 'OPEN_PALM' && wrist0) {
-      if (this.prevWristX !== null) {
-        const vx = wrist0.x - this.prevWristX;
-        if (Math.abs(vx) > 0.095 && now - this.lastSwipeAt > 900) {
-          this.lastSwipeAt = now;
-          palmSwipeDir = vx > 0 ? 1 : -1;
-        }
-      }
-      this.prevWristX = wrist0.x;
-    } else {
-      this.prevWristX = wrist0 ? wrist0.x : null;
-    }
+    const effectiveHoldMs = Math.max(holdDurationMs, trajOut.holdDurationMs);
+    const rollDelta =
+      Math.abs(steerRollDelta) > Math.abs(trajOut.rollDelta) ? steerRollDelta : trajOut.rollDelta;
 
-    if (palmSwipeDir !== 0) {
-      return {
-        handsCount: activeHands.length,
-        dualActive,
-        activeCameraRole,
-        gesture: 'PALM_FLICK',
-        rawGesture: c0.gesture,
-        punchImpulse: false,
-        holdDurationMs,
-        palmScale: c0.palmScale,
-        pinchRatio: c0.pinchRatio,
-        fingersExtended: c0.fingersExtended,
-        handDelta: { dx: 0, dy: 0 },
-        pinchDelta: { dx: 0, dy: 0 },
-        depthDelta: this.smoothDepthDelta,
-        pointer,
-        explodeValue: null,
-        airDrawPoint: null,
-        palmSwipeDir,
-        hands: activeHands,
-      };
-    }
+    const handDelta = { dx: trajOut.dx, dy: trajOut.dy };
+    const pinchDelta =
+      stablePose === 'PINCH' || stablePose === 'OK_SIGN' ? handDelta : { dx: 0, dy: 0 };
 
-    // 4. Rotation & Action Computation per Pose
-    let handDelta = { dx: 0, dy: 0 };
-    let pinchDelta = { dx: 0, dy: 0 };
     let airDrawPoint: { x: number; y: number } | null = null;
-    let explodeValue: number | null = null;
-
-    if (stableGesture === 'FIST') {
-      // Kinetic brake + reassemble on hold
-      this.prevHandPos = null;
-      if (holdDurationMs > 350) {
-        this.externalExplodeValue = 0;
-        explodeValue = 0;
-      }
-    } else if (
-      stableGesture === 'OK_SIGN' ||
-      stableGesture === 'PINCH_GRAB' ||
-      stableGesture === 'OPEN_PALM'
-    ) {
-      const trackPt = stableGesture === 'OPEN_PALM' ? c0.palmCenter : c0.pinchMid;
-      if (this.prevHandPos) {
-        const rawDx = trackPt.x - this.prevHandPos.x;
-        const rawDy = trackPt.y - this.prevHandPos.y;
-        const deadzone = 0.0035;
-        const dx = Math.abs(rawDx) > deadzone ? rawDx : 0;
-        const dy = Math.abs(rawDy) > deadzone ? rawDy : 0;
-        const mult =
-          stableGesture === 'OK_SIGN' ? 2.2 : stableGesture === 'PINCH_GRAB' ? 1.8 : 1.05;
-        handDelta = { dx: dx * mult, dy: dy * mult };
-        if (stableGesture === 'PINCH_GRAB' || stableGesture === 'OK_SIGN') {
-          pinchDelta = handDelta;
-        }
-      }
-      this.prevHandPos = trackPt;
-    } else {
-      this.prevHandPos = null;
-    }
-
-    if (this.airDrawMode && stableGesture === 'INDEX_POINT' && indexTip0) {
+    if (this.airDrawMode && stablePose === 'INDEX_POINT' && indexTip0) {
       airDrawPoint = { x: indexTip0.x, y: indexTip0.y };
     }
+
+    const palmSwipeDir: -1 | 0 | 1 =
+      trajOut.trajectory === 'FLICK_RIGHT'
+        ? 1
+        : trajOut.trajectory === 'FLICK_LEFT'
+          ? -1
+          : 0;
+
+    let legacyGesture: HandGestureType = stableGesture;
+    if (punchImpulse) legacyGesture = 'PUNCH_IMPULSE';
+    else if (
+      dualPrimitive === 'TWO_HAND_SPREAD' ||
+      dualPrimitive === 'TWO_HAND_SQUEEZE' ||
+      explodeValue !== null
+    ) {
+      legacyGesture = 'TWO_HAND_EXPLODE';
+    } else if (palmSwipeDir !== 0 && stablePose === 'OPEN_PALM') {
+      legacyGesture = 'PALM_FLICK';
+    } else {
+      legacyGesture = poseToCompatGesture(stablePose);
+    }
+
+    const depthEstimate =
+      sideWristX !== null
+        ? Math.max(0, Math.min(1, refinedC0.depthEstimate * 0.5 + (sideWristX - 0.15) * 0.7))
+        : refinedC0.depthEstimate;
+
+    const defaultSignature =
+      dualPrimitive !== 'NONE'
+        ? buildGestureSignature('BOTH', stablePose, refinedC0.fingerBitmask, dualPrimitive, 'GLOBE_CORE')
+        : buildGestureSignature(
+            refinedC0.handedness,
+            stablePose,
+            refinedC0.fingerBitmask,
+            trajOut.trajectory,
+            'GLOBE_CORE'
+          );
 
     return {
       handsCount: activeHands.length,
       dualActive,
       activeCameraRole,
-      gesture: punchImpulse ? 'PUNCH_IMPULSE' : stableGesture,
-      rawGesture: c0.gesture,
+      gesture: legacyGesture,
+      rawGesture: refinedC0.gesture,
+      pose: stablePose,
+      fingerBitmask: refinedC0.fingerBitmask,
+      fingerBitmaskLabel: refinedC0.fingerBitmaskLabel,
+      fingerCurls: refinedC0.fingerCurls,
+      rollAngle: refinedC0.rollAngle,
+      rollDeg: refinedC0.rollDeg,
+      rollDelta,
+      palmFacing: refinedC0.palmFacing,
+      handedness: refinedC0.handedness,
+      depthEstimate,
+      trajectory: trajOut.trajectory,
+      dualPrimitive,
+      compassDir: trajOut.compassDir,
+      velocityMag: trajOut.velocityMag,
+      signature: defaultSignature,
+      actionLabel:
+        dualPrimitive !== 'NONE'
+          ? dualPrimitive.replace(/_/g, ' ')
+          : stablePose.replace(/_/g, ' '),
       punchImpulse,
-      holdDurationMs,
-      palmScale: c0.palmScale,
-      pinchRatio: c0.pinchRatio,
-      fingersExtended: c0.fingersExtended,
+      holdDurationMs: effectiveHoldMs,
+      palmScale: refinedC0.palmScale,
+      pinchRatio: refinedC0.pinchRatio,
+      fingersExtended: refinedC0.fingersExtended,
       handDelta,
       pinchDelta,
-      depthDelta: this.smoothDepthDelta,
+      depthDelta: trajOut.dzDepth,
       pointer,
       explodeValue,
       airDrawPoint,
-      palmSwipeDir: 0,
+      palmSwipeDir,
       hands: activeHands,
     };
   }
@@ -529,15 +542,14 @@ export class HandTrackingEngine {
     this.sideVideo = null;
 
     this.stabilizer.reset();
+    this.spatial.reset();
     this.smoothedFront = [];
     this.smoothedSide = [];
+    this.frontHandednesses = [];
+    this.sideHandednesses = [];
     this.latestSideHands = [];
-    this.prevHandPos = null;
-    this.prevSource = null;
-    this.prevWristX = null;
     this.baseSideDepthX = null;
     this.smoothDepthDelta = 0;
-    this.twoHandStartDist = null;
     this.callbacks?.onStatus?.(false, false, undefined, false);
   }
 }

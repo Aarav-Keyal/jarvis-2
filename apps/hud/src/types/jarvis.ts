@@ -50,18 +50,86 @@ export type ForgePresetId =
   | 'wave_interference'
   | 'gravity_orbits';
 
-export type HandGestureType =
+export type SemanticPoseId =
   | 'NONE'
   | 'OPEN_PALM'
+  | 'STOP_PALM'
+  | 'FLAT_PALM_UP'
+  | 'FLAT_PALM_DOWN'
   | 'FIST'
-  | 'PUNCH_IMPULSE'
+  | 'CUPPED_GRAB'
+  | 'PINCH'
   | 'OK_SIGN'
+  | 'INDEX_POINT'
+  | 'PEACE'
+  | 'THREE_FINGERS'
+  | 'FOUR_FINGERS'
+  | 'THUMBS_UP'
+  | 'THUMBS_DOWN'
+  | 'THUMB_LEFT'
+  | 'THUMB_RIGHT'
+  | 'L_FRAME'
+  | 'ROCK_HORNS';
+
+export type HandGestureType =
+  | SemanticPoseId
+  | 'PUNCH_IMPULSE'
   | 'PINCH_GRAB'
   | 'PEACE_SIGN'
-  | 'THUMBS_UP'
-  | 'INDEX_POINT'
   | 'TWO_HAND_EXPLODE'
   | 'PALM_FLICK';
+
+export type PalmFacing = 'TOWARD_CAMERA' | 'AWAY' | 'UP' | 'DOWN' | 'SIDEWAYS';
+
+export type HandednessLabel = 'LEFT' | 'RIGHT' | 'BOTH';
+
+export type CompassDirection8 = 'N' | 'NE' | 'E' | 'SE' | 'S' | 'SW' | 'W' | 'NW' | 'CENTER';
+
+export type SingleTrajectoryPrimitive =
+  | 'IDLE'
+  | 'STATIC_HOLD'
+  | 'LONG_HOLD'
+  | 'MOVE_LEFT'
+  | 'MOVE_RIGHT'
+  | 'MOVE_UP'
+  | 'MOVE_DOWN'
+  | 'FLICK_LEFT'
+  | 'FLICK_RIGHT'
+  | 'FLICK_UP'
+  | 'FLICK_DOWN'
+  | 'PUSH_FORWARD'
+  | 'PULL_BACK'
+  | 'TWIST_CW'
+  | 'TWIST_CCW'
+  | 'CIRCLE_CW'
+  | 'CIRCLE_CCW'
+  | 'WAVE_SHAKE'
+  | 'FINGER_SNAP';
+
+export type DualTrajectoryPrimitive =
+  | 'NONE'
+  | 'TWO_HAND_SPREAD'
+  | 'TWO_HAND_SQUEEZE'
+  | 'TWO_HAND_STEER_CW'
+  | 'TWO_HAND_STEER_CCW'
+  | 'TWO_HAND_CLAP'
+  | 'TWO_HAND_FRAME'
+  | 'TWO_HAND_PUSH_BOTH'
+  | 'TWO_HAND_PULL_BOTH'
+  | 'TWO_HAND_LIFT'
+  | 'TWO_HAND_LOWER'
+  | 'TWO_HAND_TILT_LEFT'
+  | 'TWO_HAND_TILT_RIGHT';
+
+export type SpatialContext =
+  | 'VOICE_SPEECH'
+  | 'AIR_DRAW'
+  | 'HOLO_LAB'
+  | 'HOLOGRAM_FORGE'
+  | 'WIDGET_LAYOUT'
+  | 'MEDIA_MUSIC'
+  | 'GLOBE_CORE'
+  | 'DESKTOP_OPS';
 
 export type CameraCaptureMode = 'both' | 'front' | 'side';
 
@@ -107,12 +175,36 @@ export interface FingerTelemetry {
   pinky: boolean;
 }
 
+export interface FingerCurlRatios {
+  thumb: number;
+  index: number;
+  middle: number;
+  ring: number;
+  pinky: number;
+}
+
 export interface HandTelemetryFrame {
   handsCount: number;
   dualActive: boolean;
   activeCameraRole: 'front' | 'side' | 'both' | 'none';
   gesture: HandGestureType;
   rawGesture: HandGestureType;
+  pose: SemanticPoseId;
+  fingerBitmask: number;
+  fingerBitmaskLabel: string;
+  fingerCurls: FingerCurlRatios;
+  rollAngle: number;
+  rollDeg: number;
+  rollDelta: number;
+  palmFacing: PalmFacing;
+  handedness: HandednessLabel;
+  depthEstimate: number;
+  trajectory: SingleTrajectoryPrimitive;
+  dualPrimitive: DualTrajectoryPrimitive;
+  compassDir: CompassDirection8;
+  velocityMag: number;
+  signature: string;
+  actionLabel: string;
   punchImpulse: boolean;
   holdDurationMs: number;
   palmScale: number;

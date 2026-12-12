@@ -127,8 +127,8 @@ function renderIcon(id: WidgetId) {
   }
 }
 
-export function getSmartWidgetSlot(
-  index: number,
+export function getCornerSlotPosition(
+  corner: 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right',
   widgetWidth: number
 ): { x: number; y: number } {
   const vw = typeof window !== 'undefined' ? window.innerWidth : 1280;
@@ -137,18 +137,36 @@ export function getSmartWidgetSlot(
   if (vw < 680) {
     return {
       x: Math.max(10, Math.round((vw - Math.min(widgetWidth, vw - 20)) / 2)),
-      y: 74 + (index % 3) * 34,
+      y: corner.startsWith('bottom') ? Math.max(110, vh - 365) : 74,
     };
   }
 
-  const slot = index % 4;
   const rightX = Math.max(20, vw - widgetWidth - 20);
   const bottomY = Math.max(110, vh - 365);
 
-  if (slot === 0) return { x: 20, y: 74 }; // Top-Left
-  if (slot === 1) return { x: rightX, y: 74 }; // Top-Right
-  if (slot === 2) return { x: 20, y: bottomY }; // Bottom-Left
-  return { x: rightX, y: bottomY }; // Bottom-Right
+  if (corner === 'top-left') return { x: 20, y: 74 };
+  if (corner === 'top-right') return { x: rightX, y: 74 };
+  if (corner === 'bottom-left') return { x: 20, y: bottomY };
+  return { x: rightX, y: bottomY };
+}
+
+export function getSmartWidgetSlot(
+  index: number,
+  widgetWidth: number
+): { x: number; y: number } {
+  const corners: Array<'top-left' | 'top-right' | 'bottom-left' | 'bottom-right'> = [
+    'top-left',
+    'top-right',
+    'bottom-left',
+    'bottom-right',
+  ];
+  if (typeof window !== 'undefined' && window.innerWidth < 680) {
+    return {
+      x: Math.max(10, Math.round((window.innerWidth - Math.min(widgetWidth, window.innerWidth - 20)) / 2)),
+      y: 74 + (index % 3) * 34,
+    };
+  }
+  return getCornerSlotPosition(corners[index % 4]!, widgetWidth);
 }
 
 export function WidgetManager({

@@ -24,6 +24,7 @@ import { audioAnalyzer } from './core/audioAnalyzer';
 import { HolographicSphere } from './core/HolographicSphere';
 import { checkLaptopHealth, executeLaptopAction, fetchLaptopVitals } from './services/laptopAgentClient';
 import { cameraManager } from './services/cameraManager';
+import { routeSpatialGesture } from './services/gestureGrammarRouter';
 import { handTrackingEngine } from './services/handTrackingEngine';
 import { matchLocalFastPath } from './services/localCommandRouter';
 import {
@@ -70,7 +71,7 @@ import type {
   WidgetId,
   WidgetState,
 } from './types/jarvis';
-import { getSmartWidgetSlot, WidgetManager } from './widgets/WidgetManager';
+import { getCornerSlotPosition, getSmartWidgetSlot, WidgetManager } from './widgets/WidgetManager';
 
 const INITIAL_WELCOME =
   '**J.A.R.V.I.S. 2.0 (Mark IV — Stark Lab Edition)** online, Sir. All neural modules—**10-Layer 3D Core**, **Mid-Air Hand Tracking**, **Badassium 3D CAD Lab**, **Hologram Forge**, **Iron Man Diagnostics/AR/Visor**, and **15 Holographic Widgets**—are standing by.';
@@ -217,6 +218,11 @@ export function App() {
   const fileInputTriggerRef = useRef<(() => void) | null>(null);
   const captureAirDrawRef = useRef<(() => VisualCapture | null) | null>(null);
   const toggleLiveModeRef = useRef<(force?: boolean) => Promise<void>>(async () => {});
+  const sendCommandRef = useRef<(rawText: string, visual?: VisualCapture | null) => Promise<void>>(
+    async () => {}
+  );
+  const closeAllWidgetsRef = useRef<() => void>(() => {});
+  const interruptRef = useRef<() => Promise<void>>(async () => {});
   const gestureCooldownRef = useRef({
     fistResetAt: 0,
     okConfirmAt: 0,
@@ -225,6 +231,19 @@ export function App() {
     punchAt: 0,
     sliceAt: 0,
     shaderIdx: 0,
+    clapAt: 0,
+    stopAt: 0,
+    volumeAt: 0,
+    trackAt: 0,
+    holoCycleAt: 0,
+    snapAt: 0,
+    waveAt: 0,
+    frameCapAt: 0,
+    visorAt: 0,
+    slicerToggleAt: 0,
+    zenAt: 0,
+    throwAt: 0,
+    circleAt: 0,
   });
 
   const presentVoiceReply = useCallback((text: string | null) => {
@@ -580,155 +599,414 @@ export function App() {
           if (err) pushToast(err, 'err');
         },
         onFrame: (frame) => {
-          setHandTelemetry(frame);
-          const holoOpen = widgetsRef.current.some((w) => w.id === 'holo_lab' && w.open);
+          const openActive = widgetsRef.current.filter((w) => w.open && !w.minimized);
+          const holoOpen = openActive.some((w) => w.id === 'holo_lab');
+          const forgeOpen = openActive.some((w) => w.id === 'forge');
+          const musicOpen = openActive.some((w) => w.id === 'music');
+          const holoWidget = openActive.find((w) => w.id === 'holo_lab');
+
+          const route = routeSpatialGesture(
+            {
+              handsCount: frame.handsCount,
+              handedness: frame.handedness,
+              pose: frame.pose,
+              fingerBitmask: frame.fingerBitmask,
+              palmFacing: frame.palmFacing,
+              trajectory: frame.trajectory,
+              dualPrimitive: frame.dualPrimitive,
+              compassDir: frame.compassDir,
+              holdDurationMs: frame.holdDurationMs,
+              punchImpulse: frame.punchImpulse,
+              dx: frame.handDelta.dx,
+              dy: frame.handDelta.dy,
+              dzDepth: frame.depthDelta,
+              rollDelta: frame.rollDelta,
+              steerRollDelta: frame.rollDelta,
+              liftDelta: -frame.handDelta.dy,
+              explodeValue: frame.explodeValue,
+              pointerY: frame.pointer.y,
+            },
+            {
+              isSpeaking:
+                coreStateRef.current === 'speaking' || voiceStateRef.current === 'SPEAKING',
+              airDrawMode: airDrawModeRef.current,
+              holoLabOpen: holoOpen,
+              holoSlicerOn: Boolean(holoWidget?.payload?.sliceEnabled),
+              forgeOpen,
+              musicOpen,
+              hasOpenWidget: openActive.length > 0,
+              laptopOnline: laptopOnlineRef.current,
+            }
+          );
+
+          setHandTelemetry({
+            ...frame,
+            signature: route.signature,
+            actionLabel: route.actionLabel,
+          });
+
           const nowMs = performance.now();
           const cd = gestureCooldownRef.current;
 
-          // 1. Punch Impulse (Kinetic FIST shockwave toward camera / side movement)
-          if (frame.punchImpulse && nowMs - cd.punchAt > 750) {
-            cd.punchAt = nowMs;
-            audioAnalyzer.playChime(320, 0.16, 0.1);
-            setShockwaveKey((k) => k + 1);
-            window.dispatchEvent(new CustomEvent('jarvis:sphere-punch'));
-            pushToast('💥 Punch Impulse — Kinetic Shockwave!', 'ok');
+          switch (route.discreteAction) {
+            case 'PUNCH_SHOCKWAVE':
+              if (nowMs - cd.punchAt > 750) {
+                cd.punchAt = nowMs;
+                audioAnalyzer.playChime(320, 0.16, 0.1);
+                setShockwaveKey((k) => k + 1);
+                window.dispatchEvent(new CustomEvent('jarvis:sphere-punch'));
+                pushToast('💥 Punch Impulse — Kinetic Shockwave!', 'ok');
+              }
+              return;
+
+            case 'CLAP_RESET':
+              if (nowMs - cd.clapAt > 900) {
+                cd.clapAt = nowMs;
+                audioAnalyzer.playChime(880, 0.11, 0.08);
+                setShockwaveKey((k) => k + 1);
+                window.dispatchEvent(new CustomEvent('jarvis:sphere-reset'));
+                if (holoOpen) {
+                  updateHoloPayload({ explode: 0 });
+                }
+                pushToast('👏 Clap Reset — Centered & Reassembled', 'ok');
+              }
+              return;
+
+            case 'SNAP_PULSE':
+              if (nowMs - cd.snapAt > 800) {
+                cd.snapAt = nowMs;
+                audioAnalyzer.playChime(1120, 0.08, 0.08);
+                setShockwaveKey((k) => k + 1);
+                window.dispatchEvent(
+                  new CustomEvent('jarvis:sphere-pulse', { detail: { intensity: 0.9 } })
+                );
+                if (laptopOnlineRef.current && configRef.current.localAgent) {
+                  void executeLaptopAction(configRef.current, {
+                    tool_name: 'laptop_spotify_control',
+                    parameters: { action: 'play_pause' },
+                  }).catch(() => {});
+                  pushToast('🫰 Finger Snap — Play/Pause Toggled', 'ok');
+                } else {
+                  pushToast('🫰 Finger Snap — Stark Pulse', 'ok');
+                }
+              }
+              return;
+
+            case 'STOP_SPEAKING_OR_MEDIA':
+              if (nowMs - cd.stopAt > 950) {
+                cd.stopAt = nowMs;
+                if (coreStateRef.current === 'speaking' || voiceStateRef.current === 'SPEAKING') {
+                  if (liveModeRef.current || speechController.isWakeEnabled()) {
+                    void interruptRef.current();
+                  } else {
+                    voiceEngine.stop();
+                    setCoreState('idle');
+                  }
+                  pushToast('✋ Stop Palm — Speech Halted', 'ok');
+                } else if (laptopOnlineRef.current && configRef.current.localAgent) {
+                  void executeLaptopAction(configRef.current, {
+                    tool_name: 'laptop_spotify_control',
+                    parameters: { action: 'pause' },
+                  }).catch(() => {});
+                  pushToast('✋ Stop Palm — Playback Paused');
+                } else {
+                  window.dispatchEvent(new CustomEvent('jarvis:sphere-brake'));
+                  pushToast('✋ Stop Palm — Hold');
+                }
+              }
+              return;
+
+            case 'VOLUME_UP':
+            case 'VOLUME_DOWN':
+              if (nowMs - cd.volumeAt > 400) {
+                cd.volumeAt = nowMs;
+                const up = route.discreteAction === 'VOLUME_UP';
+                if (laptopOnlineRef.current && configRef.current.localAgent) {
+                  void executeLaptopAction(configRef.current, {
+                    tool_name: 'laptop_system_control',
+                    parameters: { action: up ? 'volume_up' : 'volume_down' },
+                  }).catch(() => {});
+                  pushToast(up ? '🔊 Palm Lift — Volume Up' : '🔉 Palm Lower — Volume Down');
+                }
+              }
+              return;
+
+            case 'SLICE_DELTA':
+              if (holoOpen && Math.abs(route.analog.sliceDelta) > 0.002 && nowMs - cd.sliceAt > 55) {
+                cd.sliceAt = nowMs;
+                window.dispatchEvent(
+                  new CustomEvent('jarvis:holo-transform', {
+                    detail: { sliceDelta: route.analog.sliceDelta },
+                  })
+                );
+              }
+              return;
+
+            case 'SLICE_POINTER':
+              if (
+                holoOpen &&
+                route.analog.pointerSliceY !== null &&
+                nowMs - cd.sliceAt > 75
+              ) {
+                cd.sliceAt = nowMs;
+                updateHoloPayload({ sliceEnabled: true, sliceHeight: route.analog.pointerSliceY });
+              }
+              return;
+
+            case 'TOGGLE_SLICER':
+              if (nowMs - cd.slicerToggleAt > 1200) {
+                cd.slicerToggleAt = nowMs;
+                audioAnalyzer.playChime(960, 0.08, 0.07);
+                if (!holoOpen) {
+                  openWidget('holo_lab', { model: 'arc_reactor', sliceEnabled: true });
+                  pushToast('🤟 Opening Holo Lab Laser Slicer', 'ok');
+                } else {
+                  const nextSlice = !Boolean(holoWidget?.payload?.sliceEnabled);
+                  updateHoloPayload({ sliceEnabled: nextSlice });
+                  pushToast(nextSlice ? '🤟 Laser Slicer ON' : '🤟 Laser Slicer OFF');
+                }
+              }
+              return;
+
+            case 'SPOTIFY_PLAY_PAUSE':
+              if (nowMs - cd.thumbsUpAt > 1500) {
+                cd.thumbsUpAt = nowMs;
+                audioAnalyzer.playChime(880, 0.09, 0.07);
+                setShockwaveKey((k) => k + 1);
+                if (laptopOnlineRef.current && configRef.current.localAgent) {
+                  void executeLaptopAction(configRef.current, {
+                    tool_name: 'laptop_spotify_control',
+                    parameters: { action: 'play_pause' },
+                  }).catch(() => {});
+                  pushToast('👍 Play/Pause Toggled', 'ok');
+                } else {
+                  pushToast('👍 Acknowledged', 'ok');
+                }
+              }
+              return;
+
+            case 'SPOTIFY_NEXT':
+            case 'SPOTIFY_PREV':
+              if (nowMs - cd.trackAt > 1100) {
+                cd.trackAt = nowMs;
+                const isNext = route.discreteAction === 'SPOTIFY_NEXT';
+                audioAnalyzer.playChime(isNext ? 980 : 760, 0.08, 0.06);
+                if (laptopOnlineRef.current && configRef.current.localAgent) {
+                  void executeLaptopAction(configRef.current, {
+                    tool_name: 'laptop_spotify_control',
+                    parameters: { action: isNext ? 'next' : 'previous' },
+                  }).catch(() => {});
+                  pushToast(isNext ? '👉 Next Track' : '👈 Previous Track', 'ok');
+                }
+              }
+              return;
+
+            case 'HOLO_NEXT':
+            case 'HOLO_PREV':
+              if (nowMs - cd.holoCycleAt > 750) {
+                cd.holoCycleAt = nowMs;
+                audioAnalyzer.playChime(940, 0.08, 0.06);
+                window.dispatchEvent(
+                  new CustomEvent(
+                    route.discreteAction === 'HOLO_NEXT'
+                      ? 'jarvis:holo-cycle'
+                      : 'jarvis:holo-cycle-prev'
+                  )
+                );
+              }
+              return;
+
+            case 'CYCLE_SHADER_OR_THEME':
+              if (nowMs - cd.peaceAt > 1500) {
+                cd.peaceAt = nowMs;
+                audioAnalyzer.playChime(920, 0.08, 0.06);
+                if (holoOpen) {
+                  const shaders: HoloShaderMode[] = ['hologram', 'wireframe', 'xray', 'thermal'];
+                  cd.shaderIdx = (cd.shaderIdx + 1) % shaders.length;
+                  const nextShader = shaders[cd.shaderIdx]!;
+                  updateHoloPayload({ shader: nextShader });
+                  pushToast(`✌ Optics Shader: ${nextShader.toUpperCase()}`);
+                } else {
+                  const idx = THEME_IDS.indexOf(themeRef.current);
+                  const nextTheme = THEME_IDS[(idx + 1) % THEME_IDS.length]!;
+                  selectThemeManual(nextTheme, true);
+                }
+              }
+              return;
+
+            case 'CIRCLE_SPIN_BOOST':
+              if (holoOpen) {
+                if (nowMs - cd.holoCycleAt > 900) {
+                  cd.holoCycleAt = nowMs;
+                  window.dispatchEvent(new CustomEvent('jarvis:holo-cycle'));
+                  pushToast('🌀 Gyro Circle — Next Holo Model');
+                }
+              } else if (nowMs - cd.circleAt > 750) {
+                cd.circleAt = nowMs;
+                const dir = route.analog.circleBoostDir || 1;
+                audioAnalyzer.playChime(860, 0.09, 0.06);
+                window.dispatchEvent(
+                  new CustomEvent('jarvis:sphere-spin', {
+                    detail: { dx: dir * 0.25, dy: 0, dRoll: dir * 0.16 },
+                  })
+                );
+                pushToast(dir > 0 ? '🌀 Gyro Spin CW Boost' : '🌀 Gyro Spin CCW Boost');
+              }
+              return;
+
+            case 'OK_CONFIRM':
+            case 'THUMBS_CONFIRM':
+              if (nowMs - cd.okConfirmAt > 1500) {
+                cd.okConfirmAt = nowMs;
+                audioAnalyzer.playChime(1040, 0.1, 0.08);
+                setShockwaveKey((k) => k + 1);
+                pushToast('✓ GOOD / CONFIRMED', 'ok');
+              }
+              break;
+
+            case 'TOGGLE_VISOR':
+              if (nowMs - cd.visorAt > 1300) {
+                cd.visorAt = nowMs;
+                audioAnalyzer.playChime(990, 0.09, 0.07);
+                setVisorHudActive((v) => !v);
+                pushToast('🤘 Mark 42 Visor HUD Toggled', 'ok');
+              }
+              return;
+
+            case 'WAVE_TOGGLE_LIVE':
+              if (nowMs - cd.waveAt > 1800) {
+                cd.waveAt = nowMs;
+                pushToast('👋 Wave — Toggling J.A.R.V.I.S. LIVE', 'ok');
+                void toggleLiveModeRef.current();
+              }
+              return;
+
+            case 'CAPTURE_DUAL_FRAME':
+              if (nowMs - cd.frameCapAt > 2500) {
+                cd.frameCapAt = nowMs;
+                audioAnalyzer.playChime(1160, 0.1, 0.08);
+                pushToast('📷 Frame Gesture — Snapping Dual Stereo Vision!', 'ok');
+                void captureDualCameraFrame(
+                  configRef.current,
+                  laptopOnlineRef.current,
+                  'both'
+                )
+                  .then((cap) =>
+                    sendCommandRef.current(
+                      'owner Aarav, inspect what I framed in this synchronized Front + Side Logitech stereo view.',
+                      cap
+                    )
+                  )
+                  .catch((err) => {
+                    pushToast(err instanceof Error ? err.message : 'Frame capture failed', 'err');
+                  });
+              }
+              return;
+
+            case 'ZEN_CLEAR_WIDGETS':
+              if (nowMs - cd.zenAt > 1400) {
+                cd.zenAt = nowMs;
+                closeAllWidgetsRef.current();
+                pushToast('👐 Zen Clear — All Widgets Retracted', 'ok');
+              }
+              return;
+
+            case 'SUMMON_FEATURES':
+              if (nowMs - cd.zenAt > 1400) {
+                cd.zenAt = nowMs;
+                setFeaturesOpen(true);
+                pushToast('🤲 Features Matrix Summoned', 'ok');
+              }
+              return;
+
+            case 'MINIMIZE_TOPMOST': {
+              const topmost = [...openActive].sort((a, b) => b.zIndex - a.zIndex)[0];
+              if (topmost) toggleMinimizeWidget(topmost.id);
+              return;
+            }
+
+            case 'THROW_WIDGET_CORNER': {
+              if (nowMs - cd.throwAt > 750 && route.targetCorner) {
+                cd.throwAt = nowMs;
+                const topmost = [...openActive].sort((a, b) => b.zIndex - a.zIndex)[0];
+                if (topmost) {
+                  const pos = getCornerSlotPosition(
+                    route.targetCorner,
+                    WIDGET_DEFAULT_WIDTHS[topmost.id]
+                  );
+                  moveWidget(topmost.id, pos.x, pos.y);
+                  pushToast(`🧭 Docked widget → ${route.targetCorner}`);
+                }
+              }
+              return;
+            }
+
+            case 'BRAKE_GLOBE':
+              window.dispatchEvent(new CustomEvent('jarvis:sphere-brake'));
+              return;
+
+            case 'REASSEMBLE_RESET':
+              window.dispatchEvent(new CustomEvent('jarvis:sphere-brake'));
+              if (nowMs - cd.fistResetAt > 1100) {
+                cd.fistResetAt = nowMs;
+                audioAnalyzer.playChime(740, 0.1, 0.06);
+                setShockwaveKey((k) => k + 1);
+                window.dispatchEvent(new CustomEvent('jarvis:sphere-reset'));
+                if (holoOpen) {
+                  updateHoloPayload({ explode: 0 });
+                }
+                pushToast('✊ Fist Lock — Reassembled & Upright');
+              }
+              return;
+
+            case 'AIR_DRAW_INK':
+              return;
+
+            default:
+              break;
           }
 
-          // 2. Two-Hand Pull/Push -> Explode Hologram / Expand Outer Rings
-          if (frame.gesture === 'TWO_HAND_EXPLODE' && frame.explodeValue !== null) {
-            const val = frame.explodeValue;
+          // Continuous 6-DOF Analog Spatial Manipulation
+          const a = route.analog;
+          if (a.explodeValue !== null) {
             if (holoOpen) {
               setWidgets((prev) =>
                 prev.map((w) =>
-                  w.id === 'holo_lab' ? { ...w, payload: { ...w.payload, explode: val } } : w
+                  w.id === 'holo_lab' ? { ...w, payload: { ...w.payload, explode: a.explodeValue } } : w
                 )
               );
             } else {
               window.dispatchEvent(
                 new CustomEvent('jarvis:sphere-spin', {
-                  detail: { dx: 0, dy: 0, ringExpand: val },
+                  detail: { dx: 0, dy: 0, ringExpand: a.explodeValue, dRoll: a.dRoll },
                 })
               );
             }
-            return;
           }
 
-          // 3. FIST (Rock / Punch) -> Kinetic Brake + Hold > 350ms Reassemble
-          if (frame.gesture === 'FIST') {
-            window.dispatchEvent(new CustomEvent('jarvis:sphere-brake'));
-            if (frame.holdDurationMs > 350 && nowMs - cd.fistResetAt > 1100) {
-              cd.fistResetAt = nowMs;
-              audioAnalyzer.playChime(740, 0.1, 0.06);
-              setShockwaveKey((k) => k + 1);
-              window.dispatchEvent(new CustomEvent('jarvis:sphere-reset'));
-              if (holoOpen) {
-                setWidgets((prev) =>
-                  prev.map((w) =>
-                    w.id === 'holo_lab' ? { ...w, payload: { ...w.payload, explode: 0 } } : w
-                  )
-                );
-              }
-              pushToast('✊ Fist Lock — Reassembled & Upright');
-            }
-            return;
-          }
-
-          // 4. Open-Palm Horizontal Swipe -> Minimize / Cycle Holo Model
-          if (frame.gesture === 'PALM_FLICK') {
-            audioAnalyzer.playChime(980, 0.07, 0.05);
-            if (holoOpen) {
-              window.dispatchEvent(new CustomEvent('jarvis:holo-cycle'));
-            } else {
-              const topmost = [...widgetsRef.current]
-                .filter((w) => w.open && !w.minimized)
-                .sort((a, b) => b.zIndex - a.zIndex)[0];
-              if (topmost) toggleMinimizeWidget(topmost.id);
-            }
-            return;
-          }
-
-          // 5. OK / Good Sign Hold > 550ms -> Stark Confirm Pulse + Precision 2.2x Orbit
-          if (frame.gesture === 'OK_SIGN' && frame.holdDurationMs > 550 && nowMs - cd.okConfirmAt > 1500) {
-            cd.okConfirmAt = nowMs;
-            audioAnalyzer.playChime(1040, 0.1, 0.08);
-            setShockwaveKey((k) => k + 1);
-            pushToast('✓ GOOD / CONFIRMED', 'ok');
-          }
-
-          // 6. Thumbs Up Hold > 450ms -> Toggle Spotify Play/Pause or Acknowledge
-          if (frame.gesture === 'THUMBS_UP' && frame.holdDurationMs > 450 && nowMs - cd.thumbsUpAt > 1700) {
-            cd.thumbsUpAt = nowMs;
-            audioAnalyzer.playChime(880, 0.09, 0.07);
-            setShockwaveKey((k) => k + 1);
-            if (laptopOnlineRef.current && configRef.current.localAgent) {
-              void executeLaptopAction(configRef.current, {
-                tool_name: 'laptop_spotify_control',
-                parameters: { action: 'play_pause' },
-              }).catch(() => {});
-              pushToast('👍 Acknowledged — Spotify Play/Pause Toggled', 'ok');
-            } else {
-              pushToast('👍 Acknowledged', 'ok');
-            }
-            return;
-          }
-
-          // 7. Peace Sign Hold > 500ms -> Cycle Holo Lab Shader or 3D Sphere Theme
-          if (frame.gesture === 'PEACE_SIGN' && frame.holdDurationMs > 500 && nowMs - cd.peaceAt > 1500) {
-            cd.peaceAt = nowMs;
-            audioAnalyzer.playChime(920, 0.08, 0.06);
-            if (holoOpen) {
-              const shaders: HoloShaderMode[] = ['hologram', 'wireframe', 'xray', 'thermal'];
-              cd.shaderIdx = (cd.shaderIdx + 1) % shaders.length;
-              const nextShader = shaders[cd.shaderIdx]!;
-              updateHoloPayload({ shader: nextShader });
-              pushToast(`✌ Optics Shader: ${nextShader.toUpperCase()}`);
-            } else {
-              const idx = THEME_IDS.indexOf(themeRef.current);
-              const nextTheme = THEME_IDS[(idx + 1) % THEME_IDS.length]!;
-              selectThemeManual(nextTheme, true);
-            }
-            return;
-          }
-
-          // 8. Index Point -> Laser Cross-Section Slicer when Holo Lab open & Air-Draw off
           if (
-            frame.gesture === 'INDEX_POINT' &&
-            holoOpen &&
-            !airDrawModeRef.current &&
-            nowMs - cd.sliceAt > 75
+            Math.abs(a.dx) > 0 ||
+            Math.abs(a.dy) > 0 ||
+            Math.abs(a.dzDepth) > 0.015 ||
+            Math.abs(a.dRoll) > 0
           ) {
-            cd.sliceAt = nowMs;
-            const sliceHeight = Number(((0.5 - frame.pointer.y) * 2.4).toFixed(2));
-            updateHoloPayload({ sliceEnabled: true, sliceHeight });
-            return;
-          }
-
-          // 9. OPEN_PALM (Paper) / OK_SIGN / PINCH_GRAB -> Smooth 3D Orbit & Depth Zoom
-          if (
-            frame.gesture === 'OPEN_PALM' ||
-            frame.gesture === 'OK_SIGN' ||
-            frame.gesture === 'PINCH_GRAB'
-          ) {
-            if (
-              Math.abs(frame.handDelta.dx) > 0 ||
-              Math.abs(frame.handDelta.dy) > 0 ||
-              Math.abs(frame.depthDelta) > 0.02
-            ) {
-              if (holoOpen) {
-                window.dispatchEvent(
-                  new CustomEvent('jarvis:holo-rotate', { detail: frame.handDelta })
-                );
-              } else {
-                window.dispatchEvent(
-                  new CustomEvent('jarvis:sphere-spin', {
-                    detail: {
-                      dx: frame.handDelta.dx,
-                      dy: frame.handDelta.dy,
-                      depthDelta: frame.depthDelta,
-                    },
-                  })
-                );
-              }
+            if (holoOpen) {
+              window.dispatchEvent(
+                new CustomEvent('jarvis:holo-transform', {
+                  detail: { dx: a.dx, dy: a.dy, dRoll: a.dRoll },
+                })
+              );
+            } else {
+              window.dispatchEvent(
+                new CustomEvent('jarvis:sphere-spin', {
+                  detail: {
+                    dx: a.dx,
+                    dy: a.dy,
+                    depthDelta: a.dzDepth,
+                    dRoll: a.dRoll,
+                  },
+                })
+              );
             }
           }
         },
@@ -740,13 +1018,13 @@ export function App() {
           forceAirDraw
             ? 'Stealth Hand Control + Air-Draw Active!'
             : handTrackingEngine.hasDualStreams()
-              ? 'Stealth Dual-Cam Hand Control Active!'
-              : 'Stealth Hand Control Active!',
+              ? 'Stealth Dual-Cam 6-DOF Spatial Engine Active!'
+              : 'Stealth 6-DOF Spatial Engine Active!',
           'ok'
         );
       }
     },
-    [pushToast, selectThemeManual, toggleMinimizeWidget, updateHoloPayload]
+    [moveWidget, openWidget, pushToast, selectThemeManual, toggleMinimizeWidget, updateHoloPayload]
   );
 
   useEffect(() => {
@@ -766,6 +1044,7 @@ export function App() {
     setVoiceTranscript('');
     setShockwaveKey((k) => k + 1);
   }, [presentVoiceReply]);
+  closeAllWidgetsRef.current = closeAllWidgets;
 
   const handleUiAction = useCallback(
     (
@@ -1220,6 +1499,7 @@ export function App() {
       startFocusTimer,
     ]
   );
+  sendCommandRef.current = sendCommand;
 
   useEffect(() => {
     void pingSystems();
@@ -1317,6 +1597,7 @@ export function App() {
     setCoreSubOverride('LISTENING...');
     await speechController.interruptAndListen(speechCallbacks.current);
   }, []);
+  interruptRef.current = handleInterruptAndListen;
 
   const handleToggleLive = useCallback(
     async (force?: boolean) => {

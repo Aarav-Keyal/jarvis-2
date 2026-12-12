@@ -17,6 +17,7 @@ interface HandTrackingOverlayProps {
 
 function formatGestureBadge(t: HandTelemetryFrame | null): string {
   if (!t || t.handsCount === 0) return 'Show Hand';
+  if (t.actionLabel) return t.actionLabel;
   if (t.punchImpulse) return '💥 PUNCH SHOCKWAVE';
   switch (t.gesture) {
     case 'FIST':
@@ -34,11 +35,11 @@ function formatGestureBadge(t: HandTelemetryFrame | null): string {
     case 'INDEX_POINT':
       return '☝️ POINT';
     case 'TWO_HAND_EXPLODE':
-      return `👐 TWO-HAND EXPLODE ${Math.round((t.explodeValue ?? 0) * 100)}%`;
+      return `👐 TWO-HAND SPREAD ${Math.round((t.explodeValue ?? 0) * 100)}%`;
     case 'PALM_FLICK':
       return '👋 PALM SWIPE';
     default:
-      return 'HAND DETECTED';
+      return t.pose !== 'NONE' ? t.pose.replace(/_/g, ' ') : 'HAND DETECTED';
   }
 }
 
@@ -255,7 +256,7 @@ export function HandTrackingOverlay({
         <div className="hand-calib-card liquid-glass-warm">
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <span style={{ fontSize: 10.5, fontWeight: 800, color: 'var(--accent)', letterSpacing: 0.7 }}>
-              GESTURE CALIBRATION ({telemetry?.activeCameraRole.toUpperCase() || 'IDLE'})
+              6-DOF SPATIAL ENGINE ({telemetry?.activeCameraRole.toUpperCase() || 'IDLE'})
             </span>
             <button
               type="button"
@@ -265,6 +266,10 @@ export function HandTrackingOverlay({
             >
               <X size={11} />
             </button>
+          </div>
+
+          <div className="calib-grammar-pill">
+            1,500+ Spatial Gestures Active • Mask {telemetry?.fingerBitmaskLabel ?? '0b00000'}
           </div>
 
           <div className="calib-fingers-row">
@@ -285,9 +290,13 @@ export function HandTrackingOverlay({
           </div>
 
           <div style={{ fontSize: 10, color: 'var(--muted)', display: 'flex', justifyContent: 'space-between' }}>
-            <span>pinchRatio: {(telemetry?.pinchRatio ?? 1).toFixed(2)}</span>
-            <span>scale: {(telemetry?.palmScale ?? 0).toFixed(2)}</span>
-            <span>hold: {Math.round(telemetry?.holdDurationMs ?? 0)}ms</span>
+            <span>roll: {telemetry?.rollDeg ?? 0}°</span>
+            <span>face: {telemetry?.palmFacing ?? '—'}</span>
+            <span>traj: {telemetry?.trajectory ?? 'IDLE'}</span>
+          </div>
+
+          <div className="calib-signature-line" title={telemetry?.signature || ''}>
+            {telemetry?.signature || 'RIGHT:NONE:IDLE@GLOBE_CORE'}
           </div>
 
           <div className="calib-check-row">

@@ -97,8 +97,33 @@ export function HoloLabWidget({
     }
 
     const handleRotate = (e: Event) => {
-      const d = (e as CustomEvent<{ dx: number; dy: number }>).detail;
-      if (d) eng?.applyHandRotate(d.dx, d.dy);
+      const d = (e as CustomEvent<{ dx: number; dy: number; dRoll?: number }>).detail;
+      if (d) eng?.applyHandTransform(d.dx, d.dy, d.dRoll ?? 0, 0, 0);
+    };
+    const handleTransform = (e: Event) => {
+      const d = (
+        e as CustomEvent<{
+          dx?: number;
+          dy?: number;
+          dRoll?: number;
+          explodeDelta?: number;
+          sliceDelta?: number;
+        }>
+      ).detail;
+      if (d && eng) {
+        const res = eng.applyHandTransform(
+          d.dx ?? 0,
+          d.dy ?? 0,
+          d.dRoll ?? 0,
+          d.explodeDelta ?? 0,
+          d.sliceDelta ?? 0
+        );
+        if (d.explodeDelta) setExplode(res.explode);
+        if (d.sliceDelta) {
+          setSliceEnabled(res.sliceEnabled);
+          setSliceY(res.sliceY);
+        }
+      }
     };
     const handleCycle = () => {
       const next = eng?.cyclePreset();
@@ -107,12 +132,23 @@ export function HoloLabWidget({
         setExplode(0);
       }
     };
+    const handleCyclePrev = () => {
+      const prev = eng?.cyclePresetPrev();
+      if (prev) {
+        setModelId(prev);
+        setExplode(0);
+      }
+    };
 
     window.addEventListener('jarvis:holo-rotate', handleRotate);
+    window.addEventListener('jarvis:holo-transform', handleTransform);
     window.addEventListener('jarvis:holo-cycle', handleCycle);
+    window.addEventListener('jarvis:holo-cycle-prev', handleCyclePrev);
     return () => {
       window.removeEventListener('jarvis:holo-rotate', handleRotate);
+      window.removeEventListener('jarvis:holo-transform', handleTransform);
       window.removeEventListener('jarvis:holo-cycle', handleCycle);
+      window.removeEventListener('jarvis:holo-cycle-prev', handleCyclePrev);
       eng?.dispose();
       engineRef.current = null;
     };
