@@ -1,42 +1,31 @@
 import { useMemo, useState } from 'react';
 import {
-  Activity,
   AppWindow,
-  Atom,
   BookOpen,
-  Box,
-  Briefcase,
+  Brain,
   Calculator,
   Camera,
-  Clock,
   Cloud,
   Code2,
-  Cpu,
   Disc3,
   Ear,
   EyeOff,
   FileText,
   Flame,
   GraduationCap,
-  Hammer,
   ImagePlus,
-  Layers,
   LineChart,
+  Mic,
   Monitor,
   NotebookPen,
-  PenTool,
   Play,
   Radio,
-  Repeat,
-  ScanEye,
-  Scissors,
   Search,
-  Shield,
   Sparkles,
   Target,
   Timer,
   Video,
-  Watch,
+  Volume2,
   X,
   Zap,
 } from 'lucide-react';
@@ -44,13 +33,10 @@ import type { PersonaMode, ThemeId, WidgetId } from '../types/jarvis';
 
 export type FeatureCategory =
   | 'all'
-  | 'mark4'
-  | 'widgets'
-  | 'spotify'
   | 'study'
-  | 'laptop'
-  | 'vision'
-  | 'cloud';
+  | 'fast'
+  | 'widgets'
+  | 'voice';
 
 export interface FeatureAction {
   type:
@@ -63,9 +49,7 @@ export interface FeatureAction {
     | 'upload_photo'
     | 'toggle_wake'
     | 'close_widgets'
-    | 'open_drawer'
-    | 'diagnostics'
-    | 'visor_hud';
+    | 'open_drawer';
   widgetId?: WidgetId;
   widgetPayload?: Record<string, unknown>;
   persona?: PersonaMode;
@@ -85,470 +69,321 @@ interface FeatureCardSpec {
 }
 
 const FEATURE_CATALOG: FeatureCardSpec[] = [
-  // MARK V FAST ENGINE & STARK LAB SYSTEMS
+  // 1. EXAM & STUDY SUPERPOWERS
   {
-    id: 'm5_voice',
-    category: 'mark4',
-    categoryLabel: 'Mark V Voice Flow',
-    title: 'Continuous "Jarvis" → "End" Voice Loop',
+    id: 'st_exam_yt',
+    category: 'study',
+    categoryLabel: 'Exam Engine (<1s)',
+    title: '1-Second Exam YouTube / PW Launcher',
     description:
-      'Say "Jarvis" once to talk continuously turn-after-turn with zero buttons or wake repetition. Say "End" anytime to return silently to standby.',
-    examples: ['Jarvis', 'Jarvis open spotify', 'End'],
-    icon: Ear,
-    action: { type: 'toggle_wake' },
+      'Auto-detects your nearest Class 8 PT-II exam (Dec 22 Social Science first) and plays the exact PW / one-shot chapter lecture immediately.',
+    examples: [
+      'Open YouTube for my exam',
+      'Play PW Class 8 exam chapter',
+      'Play Science exam chapter',
+    ],
+    icon: Video,
+    action: { type: 'command', command: 'open youtube for my exam' },
   },
   {
-    id: 'm5_fast',
-    category: 'mark4',
-    categoryLabel: 'Mark V <30ms Engine',
-    title: 'Instant Python Fast-Trigger (Spotify / PW / PC)',
+    id: 'st_recall',
+    category: 'study',
+    categoryLabel: 'Active Recall',
+    title: 'Voice Active-Recall Viva Quiz',
     description:
-      'Bypasses cloud LLM latency on localhost:8000 for instant Spotify playlists/songs, Physics Wallah portals, YouTube autoplay, apps & volume.',
-    examples: ['Open Spotify', 'Play my playlist', 'Open PW', 'Volume up'],
+      'Best-friend rapid-fire oral quizzing on Colonial Era in India, World Geography, Science, or Math with live hints and score tracking.',
+    examples: [
+      'Quiz me on Colonial Era in India',
+      'Ask 5 rapid-fire Science viva questions',
+      'What is coming in my next exam',
+    ],
+    icon: Brain,
+    action: {
+      type: 'command',
+      command: 'owner Aarav, run a fun 3-question voice active-recall quiz on The Colonial Era in India one question at a time',
+    },
+  },
+  {
+    id: 'st_feynman',
+    category: 'study',
+    categoryLabel: 'Feynman Mode',
+    title: 'Feynman Teach-Back Checker',
+    description:
+      'Explain a topic back to J.A.R.V.I.S. in your own words — he catches missing key points and tightens your exam answers.',
+    examples: [
+      'Check my explanation of atmospheric pressure',
+      'Let me teach back Colonial Era',
+    ],
+    icon: Sparkles,
+    action: {
+      type: 'command',
+      command: 'owner Aarav, start a Feynman teach-back session for my upcoming Social Science chapters',
+    },
+  },
+  {
+    id: 'st_cheatsheet',
+    category: 'study',
+    categoryLabel: 'Exam Hack',
+    title: '5-Min Audio Cheat Sheets & Mistake Bank',
+    description:
+      'Ultra-dense high-yield revision summaries, mnemonics, dates & spaced-repetition weak-spot drills.',
+    examples: [
+      'Exam hack mode',
+      '5-minute History cheat sheet',
+      'Drill my weak topics',
+    ],
     icon: Zap,
+    action: { type: 'persona', persona: 'exam_hack' },
+  },
+  {
+    id: 'st_sprint',
+    category: 'study',
+    categoryLabel: 'Pomodoro + YT',
+    title: '25-Min Study Sprint Launcher',
+    description:
+      'Starts a floating 25-minute Focus Sprint Timer AND opens your upcoming exam chapter lecture on YouTube in one command.',
+    examples: ['Start study sprint', 'Start exam sprint', 'Start Social Science sprint'],
+    icon: Timer,
+    action: { type: 'command', command: 'start study sprint' },
+  },
+  {
+    id: 'st_math',
+    category: 'study',
+    categoryLabel: 'Emerald Core',
+    title: 'Math Olympiad & Step-by-Step Coach',
+    description:
+      'Morphs core to Neon Emerald with rigorous KaTeX proofs for Variation, Percentage, Mensuration & Olympiad problems.',
+    examples: ['Math mode', 'Solve this equation step by step', 'Graph x^2 - 4'],
+    icon: GraduationCap,
+    action: { type: 'persona', persona: 'math' },
+  },
+  {
+    id: 'st_arch',
+    category: 'study',
+    categoryLabel: 'Cyan Core',
+    title: 'AI Architect & Deep Focus Modes',
+    description:
+      'Clean TypeScript/Python system design (Arc Cyan) or zero-distraction Deep Focus protocol (Tactical Crimson).',
+    examples: ['Architect mode', 'Deep focus mode', 'Auto mode'],
+    icon: Code2,
+    action: { type: 'persona', persona: 'architect' },
+  },
+
+  // 2. INSTANT LAPTOP & SPOTIFY TRIGGERS
+  {
+    id: 'fs_spotify',
+    category: 'fast',
+    categoryLabel: 'Spotify (<30ms)',
+    title: 'Spotify App, Playlist & Any Song',
+    description:
+      'Opens Spotify Desktop directly, launches your Pending Work Completion playlist, or searches & plays any song.',
+    examples: ['Open Spotify', 'Play my playlist', 'Play Believer on Spotify'],
+    icon: Flame,
+    action: { type: 'command', command: 'play my playlist' },
+  },
+  {
+    id: 'fs_pw',
+    category: 'fast',
+    categoryLabel: 'Physics Wallah',
+    title: 'Physics Wallah (PW) Portal & Lectures',
+    description:
+      'Instant shortcuts for PW Study Portal, Batches, DPP, Test Series, Library & chapter searches.',
+    examples: ['Open PW', 'Open PW batches', 'Play PW Class 8 Percentage'],
+    icon: BookOpen,
     action: { type: 'command', command: 'open pw' },
   },
   {
-    id: 'm5_cam',
-    category: 'mark4',
-    categoryLabel: 'Single-Cam Optics',
-    title: 'Logitech-First Smart Camera Vision',
+    id: 'fs_yt_web',
+    category: 'fast',
+    categoryLabel: 'YouTube & Web',
+    title: 'YouTube Direct Autoplay & Search',
     description:
-      'Automatically prioritizes your Logitech C270 / external webcam (falling back to built-in) with zero dual-stream hardware conflicts.',
-    examples: ['Look at my camera', 'Solve this math sheet on camera', 'Open webcam widget'],
-    icon: Camera,
-    action: { type: 'camera_vision' },
+      'Resolves the exact top video and auto-plays it straight in Chrome — plus Google, WolframAlpha & Wikipedia shortcuts.',
+    examples: ['Play 3Blue1Brown Calculus on YouTube', 'Google solar storms', 'Wolfram x^2 - 5x + 6'],
+    icon: Radio,
+    action: { type: 'command', command: 'open youtube' },
   },
   {
-    id: 'm4_hololab',
-    category: 'mark4',
-    categoryLabel: 'Iron Man 2 CAD',
-    title: 'Badassium 3D CAD Hologram Workbench',
-    description: 'Explodable Arc Reactor, Turbine, Helmet, Gearbox, 3D Geometry + .STL/.OBJ/.GLB loader.',
-    examples: ['Open hologram lab', 'Show arc reactor', 'Explode hologram'],
-    icon: Box,
-    action: { type: 'widget', widgetId: 'holo_lab', widgetPayload: { model: 'arc_reactor' } },
-  },
-  {
-    id: 'm4_slice',
-    category: 'mark4',
-    categoryLabel: 'CAD Shaders',
-    title: 'Laser Slicer & X-Ray / Thermal Shaders',
-    description: 'Real WebGL laser cross-section slicing plus Hologram, Wireframe, X-Ray & Thermal shaders.',
-    examples: ['Slice hologram', 'X-ray mode', 'Thermal shader'],
-    icon: Scissors,
-    action: {
-      type: 'widget',
-      widgetId: 'holo_lab',
-      widgetPayload: { model: 'repulsor_turbine', shader: 'thermal', sliceEnabled: true },
-    },
-  },
-  {
-    id: 'm4_explode',
-    category: 'mark4',
-    categoryLabel: 'CAD Explode',
-    title: 'Exploded View Stark Helmet / Gearbox',
-    description: 'Separates every armor plate or extruded gear tooth with live 2D leader callouts.',
-    examples: ['Show helmet explode', 'Open planetary gearbox', 'Reassemble hologram'],
-    icon: Layers,
-    action: {
-      type: 'widget',
-      widgetId: 'holo_lab',
-      widgetPayload: { model: 'mark_helmet', explode: 0.78 },
-    },
-  },
-  {
-    id: 'm4_forge',
-    category: 'mark4',
-    categoryLabel: 'Iron Man 1 Lab',
-    title: 'Hologram Forge (Physics & AI App Studio)',
-    description: 'Projectile, RK4 Pendulum, Wave Tank, Gravity Orbits + live AI custom widget compiler!',
-    examples: ['Open hologram forge', 'Simulate double pendulum', 'Build a French quiz widget'],
-    icon: Hammer,
-    action: { type: 'widget', widgetId: 'forge', widgetPayload: { preset: 'pendulum' } },
-  },
-  {
-    id: 'm4_diag',
-    category: 'mark4',
-    categoryLabel: 'Iron Man 1 Sweep',
-    title: 'Pre-Flight Full-System Diagnostics Sweep',
-    description: 'Horizontal laser scan testing n8n latency, CPU/RAM/Power, Vision, Spotify, WebGL & Mic.',
-    examples: ['Run diagnostics', 'Pre-flight check', 'Check power levels'],
-    icon: Activity,
-    action: { type: 'diagnostics' },
-  },
-  {
-    id: 'm4_ar',
-    category: 'mark4',
-    categoryLabel: 'Iron Man 2 AR',
-    title: 'AR Blueprint Telemetry & Pin Scanner',
-    description: 'Live camera AR targeting reticle that scans objects and pins AI callout labels in 2D.',
-    examples: ['Render telemetry', 'AR blueprint mode', 'Scan desk'],
-    icon: ScanEye,
-    action: { type: 'widget', widgetId: 'ar_telemetry' },
-  },
-  {
-    id: 'm4_visor',
-    category: 'mark4',
-    categoryLabel: 'Iron Man 3 HUD',
-    title: 'Mark 42 Helmet Visor & Proactive Co-Pilot',
-    description: 'Translucent curved peripheral power/RAM arcs, compass bar & battery/deadline alerts.',
-    examples: ['Engage Mark 42', 'Helmet HUD mode', 'Turn off visor'],
-    icon: Shield,
-    action: { type: 'visor_hud' },
+    id: 'fs_media_pc',
+    category: 'fast',
+    categoryLabel: 'Windows 11 OS',
+    title: 'Volume, Media Transport & 30+ Apps',
+    description:
+      'Instant pause, next/prev track, volume, brightness, tabs, window snapping, VS Code, Chrome, Windows Calculator & more.',
+    examples: ['Pause', 'Next song', 'Volume up', 'Open VS Code', 'Open Windows Calculator'],
+    icon: AppWindow,
+    action: { type: 'command', command: 'volume up' },
   },
 
-  // 12 HOLOGRAPHIC WIDGETS
+  // 3. 6 ESSENTIAL WIDGETS
+  {
+    id: 'w_timer',
+    category: 'widgets',
+    categoryLabel: 'Widget',
+    title: 'Focus Sprint Timer',
+    description: 'Circular progress Pomodoro & custom sprint countdown with completion chime.',
+    examples: ['Start a 25 minute timer', 'Set 45m math sprint', 'Open timer'],
+    icon: Timer,
+    action: { type: 'widget', widgetId: 'timer' },
+  },
   {
     id: 'w_calc',
     category: 'widgets',
     categoryLabel: 'Widget',
-    title: 'Scientific Calculator Deck',
-    description: 'Floating trig, log, root & exponent calculator with clickable tape history.',
+    title: 'Scientific Calculator',
+    description: 'Floating trig, log, root & exponent calculator with clickable expression tape.',
     examples: ['Open calculator', 'Calculator 45 * 89', 'Calculate 15% of 4800'],
     icon: Calculator,
     action: { type: 'widget', widgetId: 'calculator' },
   },
   {
-    id: 'w_webcam',
-    category: 'widgets',
-    categoryLabel: 'Widget',
-    title: 'Live Optics Webcam Widget',
-    description: 'Corner Stark viewfinder with instant Snap & Ask AI + hardware LED-off close.',
-    examples: ['Open webcam widget', 'Show my camera', 'Look at what I am holding'],
-    icon: Camera,
-    action: { type: 'widget', widgetId: 'webcam' },
-  },
-  {
-    id: 'w_timer',
-    category: 'widgets',
-    categoryLabel: 'Widget',
-    title: 'Holographic Focus Timer',
-    description: 'Circular progress sprint timer with 10/25/45/60m presets and Web Audio chime.',
-    examples: ['Start a 25 minute timer', 'Set 45m math sprint', 'Open timer widget'],
-    icon: Timer,
-    action: { type: 'widget', widgetId: 'timer' },
-  },
-  {
-    id: 'w_stopwatch',
-    category: 'widgets',
-    categoryLabel: 'Widget',
-    title: 'Precision Stopwatch & Laps',
-    description: 'Millisecond tabular stopwatch with scrollable lap splits for timed drills.',
-    examples: ['Open stopwatch', 'Start stopwatch', 'Launch lap timer'],
-    icon: Watch,
-    action: { type: 'widget', widgetId: 'stopwatch' },
-  },
-  {
-    id: 'w_music',
-    category: 'widgets',
-    categoryLabel: 'Widget',
-    title: 'Spotify & Media Deck',
-    description: 'Live Now-Playing song readout, transport controls, song search & 1-tap playlist.',
-    examples: ['Open music deck', 'Show Spotify controller', 'Open media widget'],
-    icon: Disc3,
-    action: { type: 'widget', widgetId: 'music' },
-  },
-  {
-    id: 'w_vitals',
-    category: 'widgets',
-    categoryLabel: 'Widget',
-    title: 'Laptop Telemetry Vitals',
-    description: 'Live circular gauges for CPU %, RAM %, Disk %, Battery & active window.',
-    examples: ['Show laptop vitals', 'Open CPU monitor', 'Check battery & RAM'],
-    icon: Activity,
-    action: { type: 'widget', widgetId: 'vitals' },
-  },
-  {
-    id: 'w_scratchpad',
-    category: 'widgets',
-    categoryLabel: 'Widget',
-    title: 'Holographic Scratchpad',
-    description: 'Persistent floating notes pad with 1-click Cloud Vault sync.',
-    examples: ['Open scratchpad', 'Show sticky note', 'Open quick notes'],
-    icon: NotebookPen,
-    action: { type: 'widget', widgetId: 'scratchpad' },
-  },
-  {
-    id: 'w_converter',
-    category: 'widgets',
-    categoryLabel: 'Widget',
-    title: 'STEM Unit & Base Converter',
-    description: 'Instant Length, Mass, Temp, Speed, Data & DEC/BIN/HEX/OCT converter.',
-    examples: ['Open unit converter', 'Open hex converter', 'Launch converter widget'],
-    icon: Repeat,
-    action: { type: 'widget', widgetId: 'converter' },
-  },
-  {
-    id: 'w_periodic',
-    category: 'widgets',
-    categoryLabel: 'Widget',
-    title: '118-Element Periodic Table',
-    description: 'Searchable IUPAC periodic table with mass, valency & electron configuration.',
-    examples: ['Open periodic table', 'Show chemistry elements'],
-    icon: Atom,
-    action: { type: 'widget', widgetId: 'periodic_table' },
-  },
-  {
     id: 'w_grapher',
     category: 'widgets',
     categoryLabel: 'Widget',
-    title: '2D Math Function Grapher',
-    description: 'Interactive multi-curve plotter with pan, zoom & voice equation injection.',
+    title: '2D Math Grapher',
+    description: 'Interactive multi-curve function plotter with pan, zoom & voice equation injection.',
     examples: ['Graph x^2 - 4', 'Plot sin(x)', 'Open math grapher'],
     icon: LineChart,
     action: { type: 'widget', widgetId: 'grapher', widgetPayload: { equation: 'x^2 - 4' } },
   },
   {
-    id: 'w_whiteboard',
+    id: 'w_music',
     category: 'widgets',
     categoryLabel: 'Widget',
-    title: 'Apple Pencil Holo Whiteboard',
-    description: 'Neon sketch canvas supporting mouse/touch/Pencil + Ask J.A.R.V.I.S. Vision solve.',
-    examples: ['Open whiteboard', 'Show drawing board', 'Launch sketchpad'],
-    icon: PenTool,
-    action: { type: 'widget', widgetId: 'whiteboard' },
-  },
-  {
-    id: 'w_clock',
-    category: 'widgets',
-    categoryLabel: 'Widget',
-    title: 'IST Clock & Countdown Radar',
-    description: 'Live India Standard Time clock, day progress bar & nearest exam countdown.',
-    examples: ['Open clock widget', 'Show countdown radar widget'],
-    icon: Clock,
-    action: { type: 'widget', widgetId: 'clock' },
-  },
-
-  // SPOTIFY & MEDIA
-  {
-    id: 'sp_playlist',
-    category: 'spotify',
-    categoryLabel: 'Spotify',
-    title: 'Play My Playlist',
-    description: 'Launches Spotify on Windows 11 and autoplays Pending Work Completion @261213.8.',
-    examples: ['Play my playlist', 'Start Pending Work Completion playlist', 'Put on my study music'],
-    icon: Flame,
-    action: { type: 'command', command: 'owner Aarav, play my playlist on Spotify' },
-  },
-  {
-    id: 'sp_song',
-    category: 'spotify',
-    categoryLabel: 'Spotify',
-    title: 'Play Any Song on Spotify',
-    description: 'Searches Spotify Desktop automatically and begins playback hands-free.',
-    examples: ['Play Believer on Spotify', 'Play Interstellar soundtrack', 'Search and play Night Changes'],
+    title: 'Spotify Music Deck',
+    description: 'Live Now-Playing song readout, transport controls, search & 1-tap playlist.',
+    examples: ['Open music deck', 'Show Spotify controller'],
     icon: Disc3,
-    action: { type: 'command', command: 'owner Aarav, play Interstellar soundtrack on Spotify' },
+    action: { type: 'widget', widgetId: 'music' },
   },
   {
-    id: 'sp_controls',
-    category: 'spotify',
-    categoryLabel: 'Media',
-    title: 'Instant Media & Volume Controls',
-    description: 'Zero-latency pause, resume, skip, previous track, shuffle, repeat & volume.',
-    examples: ['Pause music', 'Next song', 'Volume up'],
-    icon: Radio,
-    action: { type: 'command', command: 'owner Aarav, resume Spotify playback' },
-  },
-
-  // STUDY, MATH & EXAM HACKS
-  {
-    id: 'st_math',
-    category: 'study',
-    categoryLabel: 'Persona',
-    title: 'Math Olympiad Coach (Emerald Core)',
-    description: 'Morphs sphere to Neon Emerald and renders rigorous KaTeX step-by-step proofs.',
-    examples: ['Math mode', 'Solve this Olympiad inequality', 'Derive Euler totient'],
-    icon: GraduationCap,
-    action: { type: 'persona', persona: 'math' },
+    id: 'w_scratchpad',
+    category: 'widgets',
+    categoryLabel: 'Widget',
+    title: 'Study Scratchpad',
+    description: 'Quick persistent formula/revision notepad with 1-click Cloud Vault backup.',
+    examples: ['Open scratchpad', 'Show sticky note', 'Open quick notes'],
+    icon: NotebookPen,
+    action: { type: 'widget', widgetId: 'scratchpad' },
   },
   {
-    id: 'st_exam',
-    category: 'study',
-    categoryLabel: 'Persona',
-    title: 'Exam Hack Engine',
-    description: 'High-speed revision cheat sheets, mnemonics, shortcuts & answer verification.',
-    examples: ['Exam hack mode', '5-minute Science cheat sheet', 'Quick History revision table'],
-    icon: Zap,
-    action: { type: 'persona', persona: 'exam_hack' },
-  },
-  {
-    id: 'st_focus',
-    category: 'study',
-    categoryLabel: 'Persona',
-    title: 'Deep Focus Protocol (Crimson Core)',
-    description: 'Minimizes distractions, morphs sphere to Tactical Crimson & enforces sprint flow.',
-    examples: ['Deep focus mode', 'Activate focus protocol', 'Minimize distractions and study'],
-    icon: Target,
-    action: { type: 'persona', persona: 'focus' },
-  },
-  {
-    id: 'st_arch',
-    category: 'study',
-    categoryLabel: 'Persona',
-    title: 'AI Architect Mode (Arc Cyan)',
-    description: 'System design, clean TypeScript/Python architecture & engineering debugging.',
-    examples: ['Architect mode', 'Review my FastAPI design', 'Blue sphere'],
-    icon: Code2,
-    action: { type: 'persona', persona: 'architect' },
-  },
-  {
-    id: 'st_exec',
-    category: 'study',
-    categoryLabel: 'Persona',
-    title: 'Executive Briefing Mode',
-    description: 'Daily overview of emails, Google Calendar schedule & priority Cloud Vault tasks.',
-    examples: ['Give me an executive briefing', 'Executive mode', 'Brief my day'],
-    icon: Briefcase,
-    action: {
-      type: 'command',
-      command: 'owner Aarav, give me an executive briefing of my day, calendar, emails, and active tasks',
-    },
+    id: 'w_webcam',
+    category: 'widgets',
+    categoryLabel: 'Widget',
+    title: 'Single-Cam Optics Viewfinder',
+    description: 'Logitech-first live camera snap for notebook math doubts with LED-off close.',
+    examples: ['Open webcam widget', 'Open my camera'],
+    icon: Camera,
+    action: { type: 'widget', widgetId: 'webcam' },
   },
 
-  // LAPTOP, PW & BROWSER OPS
+  // 4. BEST-FRIEND VOICE LOOP & CLOUD APPS
   {
-    id: 'lp_pw',
-    category: 'laptop',
-    categoryLabel: 'Physics Wallah',
-    title: 'Physics Wallah (PW) Smart Control',
-    description: 'Opens PW Study Portal, Batches, DPP, Test Series & searches lectures.',
-    examples: ['Open Physics Wallah', 'Open PW Math lecture', 'Launch PW DPP batches'],
-    icon: BookOpen,
-    action: { type: 'command', command: 'owner Aarav, open Physics Wallah study portal on my laptop' },
-  },
-  {
-    id: 'lp_yt',
-    category: 'laptop',
-    categoryLabel: 'YouTube',
-    title: 'YouTube Real First-Video Autoplay',
-    description: 'Fetches the exact top YouTube match and auto-plays it immediately in Chrome.',
-    examples: ['Play Rotational Motion lecture on YouTube', 'Autoplay 3Blue1Brown Calculus'],
-    icon: Video,
-    action: { type: 'command', command: 'owner Aarav, play 3Blue1Brown essence of calculus on YouTube' },
-  },
-  {
-    id: 'lp_win',
-    category: 'laptop',
-    categoryLabel: 'Win32',
-    title: 'Desktop Window Snapping & Manager',
-    description: 'Focus, snap left/right half-screen, maximize, minimize, type text & run hotkeys.',
-    examples: ['Snap VS Code left', 'Maximize Chrome', 'List open windows'],
-    icon: AppWindow,
-    action: { type: 'command', command: 'owner Aarav, list open windows on my laptop' },
-  },
-  {
-    id: 'lp_routines',
-    category: 'laptop',
-    categoryLabel: 'Automation',
-    title: '1-Click Workspace Routines',
-    description: 'Instant Study Mode (PW + NotebookLM), Coding Mode (VS Code + Terminal + GitHub), Exam Sprint.',
-    examples: ['Activate study mode', 'Launch coding mode', 'Start exam sprint mode'],
-    icon: Cpu,
-    action: { type: 'command', command: 'owner Aarav, activate study mode on my laptop' },
-  },
-
-  // VISION CORTEX & VOICE
-  {
-    id: 'vi_wake',
-    category: 'vision',
+    id: 'vc_loop',
+    category: 'voice',
     categoryLabel: 'Voice Pipeline',
-    title: "Self-Healing 'Jarvis' Wake Word",
-    description: 'Hands-free fuzzy phonetic detection with watchdog auto-recovery & TTS handoff.',
-    examples: ['Jarvis open calculator', 'Hey Jarvis play my playlist', 'Jarvis... what time is it?'],
+    title: 'Simple "Jarvis" → "End" Voice Loop',
+    description:
+      'Say "Jarvis" once to talk continuously turn-after-turn with zero button taps. Say "End" anytime (or press Esc) to go silent.',
+    examples: ['Jarvis', 'Jarvis open Spotify', 'End'],
     icon: Ear,
     action: { type: 'toggle_wake' },
   },
   {
-    id: 'vi_cam',
-    category: 'vision',
+    id: 'vc_vision',
+    category: 'voice',
     categoryLabel: 'Vision Cortex',
-    title: 'Camera Vision Problem Solver',
-    description: 'Snaps via Vision Studio (8010), Laptop webcam, or iPad/Android camera & solves live.',
-    examples: ['Look at my camera', 'Solve this math sheet on camera', 'Inspect what I am holding'],
-    icon: Camera,
+    title: 'Homework Camera Snap & Screen Scan',
+    description:
+      'Captures Logitech camera or Windows screen and solves textbook/notebook doubts cleanly.',
+    examples: ['Look at my camera', 'Scan my screen', 'Upload homework photo'],
+    icon: Monitor,
     action: { type: 'camera_vision' },
   },
   {
-    id: 'vi_screen',
-    category: 'vision',
+    id: 'vc_upload',
+    category: 'voice',
     categoryLabel: 'Vision Cortex',
-    title: 'Screen Scan & Explain',
-    description: 'Captures your active Windows display or shared tab and analyzes errors or problems.',
-    examples: ['Scan my screen', 'Look at my screen and explain', 'Debug what is on screen'],
-    icon: Monitor,
-    action: { type: 'scan_screen' },
-  },
-  {
-    id: 'vi_upload',
-    category: 'vision',
-    categoryLabel: 'Vision Cortex',
-    title: 'Upload Homework / Image',
-    description: 'Compresses any photo or PDF screenshot and routes to Gemini/n8n Vision Cortex.',
-    examples: ['Upload homework photo', 'Analyze screenshot'],
+    title: 'Upload Worksheet / Screenshot',
+    description: 'Compresses any photo or worksheet screenshot for step-by-step explanations.',
+    examples: ['Upload homework photo', 'Analyze this worksheet'],
     icon: ImagePlus,
     action: { type: 'upload_photo' },
   },
   {
-    id: 'vi_zen',
-    category: 'vision',
-    categoryLabel: 'HUD Control',
-    title: 'Zen Mode / Clear All Widgets',
-    description: 'Retracts every open widget cleanly so the 3D Holographic Sphere fills the screen.',
-    examples: ['Close all widgets', 'Zen mode', 'Clear screen'],
-    icon: EyeOff,
-    action: { type: 'close_widgets' },
-  },
-
-  // CLOUD VAULT & 42+ APPS
-  {
-    id: 'cl_pdf',
-    category: 'cloud',
+    id: 'vc_pdf',
+    category: 'voice',
     categoryLabel: 'Cloud Studio',
-    title: 'Designed PDF & Study Sheet Generator',
-    description: 'Generates clean formatted study guides, formulas & briefings as downloadable PDFs.',
-    examples: ['Create a Quadratic Equations PDF', 'Export summary as PDF'],
+    title: 'Designed PDF Notes & Study Sheets',
+    description: 'Generates clean formatted revision PDFs and formula sheets from Cloud Brain.',
+    examples: ['Create a Colonial Era revision PDF', 'Export summary as PDF'],
     icon: FileText,
     action: {
       type: 'command',
-      command: 'owner Aarav, generate a clean designed PDF study sheet on Quadratic Equations',
+      command: 'owner Aarav, generate a clean designed PDF revision sheet on Colonial Era in India',
     },
   },
   {
-    id: 'cl_vault',
-    category: 'cloud',
-    categoryLabel: 'Cloud Vault',
-    title: 'Cloud Notes, Radar & Guardian Audit',
-    description: 'Synced cross-device task vault, exam countdown radar & Guardian security audit log.',
-    examples: ['Open vault', 'Save a reminder to finish DPP', 'Show my tasks'],
+    id: 'vc_cloud',
+    category: 'voice',
+    categoryLabel: 'Vault & MCP',
+    title: 'Cloud Vault, Gmail, Calendar & Drive',
+    description: 'Notes Vault, exam countdown radar, Gmail triage, Calendar & Google Drive search.',
+    examples: ['Open vault', 'Check my latest emails', 'What is on my calendar today?'],
     icon: Cloud,
     action: { type: 'open_drawer' },
   },
   {
-    id: 'cl_mcp',
-    category: 'cloud',
-    categoryLabel: '42+ Apps',
-    title: 'Gmail, Calendar, Drive & MCP Tools',
-    description: 'Secure owner-gated access to inbox triage, calendar events, 5TB Drive & web research.',
-    examples: ['Check my latest emails', 'What is on my calendar today?', 'Search Drive for Physics notes'],
-    icon: Sparkles,
+    id: 'vc_zen',
+    category: 'voice',
+    categoryLabel: 'HUD Control',
+    title: 'Zen Clear Screen',
+    description: 'Retracts all open widgets immediately so the 3D Holographic Core owns the screen.',
+    examples: ['Close all widgets', 'Zen mode', 'Clear screen'],
+    icon: EyeOff,
+    action: { type: 'close_widgets' },
+  },
+  {
+    id: 'vc_barge',
+    category: 'voice',
+    categoryLabel: 'Voice Control',
+    title: 'Instant Barge-In & Fast Confirmations',
+    description: 'Tap the 3D sphere or press Spacebar anytime to interrupt speech mid-sentence.',
+    examples: ['Spacebar interrupts TTS', 'Tap sphere to speak'],
+    icon: Volume2,
+    action: { type: 'toggle_wake' },
+  },
+  {
+    id: 'vc_target',
+    category: 'voice',
+    categoryLabel: 'Focus',
+    title: 'Mistake Bank & Weak-Topic Drill',
+    description: 'Tracks recurring exam errors and generates targeted revision prompts.',
+    examples: ['Show my weak topics', 'Drill my mistake bank'],
+    icon: Target,
     action: {
       type: 'command',
-      command: 'owner Aarav, check my upcoming calendar events and priority emails',
+      command: 'owner Aarav, review my mistake bank and quiz me on weak spots',
     },
+  },
+  {
+    id: 'vc_mic',
+    category: 'voice',
+    categoryLabel: 'Continuous',
+    title: 'Auto-Resume Continuous Mic',
+    description: 'Self-healing Chrome Speech watchdog re-arms seamlessly after every spoken answer.',
+    examples: ['Hey Jarvis...', 'What about Geography?'],
+    icon: Mic,
+    action: { type: 'toggle_wake' },
   },
 ];
 
 const CATEGORY_TABS: Array<{ id: FeatureCategory; label: string }> = [
   { id: 'all', label: 'All' },
-  { id: 'mark4', label: '⚡ Mark V Fast & Stark Lab' },
-  { id: 'widgets', label: '🧩 Widgets (15)' },
-  { id: 'spotify', label: '🎵 Spotify & Media' },
-  { id: 'study', label: '📚 Study & Exam Hacks' },
-  { id: 'laptop', label: '💻 Laptop, PW & Browser' },
-  { id: 'vision', label: '👁️ Vision & Voice' },
-  { id: 'cloud', label: '☁️ Vault & 42+ Apps' },
+  { id: 'study', label: '📚 Exam & Study Superpowers' },
+  { id: 'fast', label: '⚡ Instant Laptop & Spotify' },
+  { id: 'widgets', label: '🧩 6 Essential Widgets' },
+  { id: 'voice', label: '🎙️ Best-Friend Voice & Cloud' },
 ];
 
 interface FeaturesModalProps {
@@ -592,18 +427,17 @@ export function FeaturesModal({
       }}
     >
       <div className="liquid-glass-warm features-modal-box">
-        {/* Header */}
         <div className="features-modal-head">
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
               <Sparkles size={17} style={{ color: 'var(--accent)' }} />
               <h2 className="modal-title" style={{ fontSize: 16 }}>
-                J.A.R.V.I.S. MARK V — FAST ENGINE & STARK LAB
+                J.A.R.V.I.S. MARK V — STUDY CO-PILOT &amp; FAST TRIGGERS
               </h2>
             </div>
             <p className="modal-sub" style={{ marginTop: 3 }}>
-              Speak naturally—you don&apos;t need exact words. Say anything close to the phrases
-              below, or tap <b>Activate</b>.
+              Speak naturally—say &ldquo;Jarvis&rdquo; once to start talking, and &ldquo;End&rdquo;
+              when you&apos;re done. Or tap <b>Activate</b> on anything below.
             </p>
           </div>
           <button
@@ -616,7 +450,6 @@ export function FeaturesModal({
           </button>
         </div>
 
-        {/* Search + Category Filter Bar */}
         <div className="features-controls">
           <div style={{ position: 'relative' }}>
             <Search
@@ -633,7 +466,7 @@ export function FeaturesModal({
               className="field"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search capabilities (e.g. spotify, exam, calculator, webcam, pw, pdf)..."
+              placeholder="Search (e.g. exam, youtube, spotify, pw, calculator, quiz)..."
               style={{ paddingLeft: 32 }}
             />
           </div>
@@ -653,7 +486,6 @@ export function FeaturesModal({
           </div>
         </div>
 
-        {/* Rich Cards Grid */}
         <div className="features-grid">
           {filtered.map((item) => {
             const Icon = item.icon;
@@ -673,7 +505,7 @@ export function FeaturesModal({
 
                 <p className="feature-desc">{item.description}</p>
 
-                <div className="feature-examples-label">Say closely like:</div>
+                <div className="feature-examples-label">Try saying:</div>
                 <div className="feature-examples">
                   {item.examples.map((ex) => (
                     <span key={ex} className="feature-speech-chip">

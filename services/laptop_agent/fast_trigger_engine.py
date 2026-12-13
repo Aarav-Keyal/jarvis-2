@@ -1,8 +1,8 @@
 """J.A.R.V.I.S. 2.0 (Mark V) — Sub-Second Python Fast-Trigger Engine.
 
-Matches everyday Spotify, Physics Wallah, YouTube, Windows app, browser tab,
-and hardware/window controls in < 5ms and launches execution immediately in
-a non-blocking daemon thread BEFORE returning the HTTP JSON response.
+Matches syllabus-aware exam/YouTube/PW triggers, Spotify playback, Windows apps,
+browser tabs, and hardware/window controls in < 5ms and launches execution in a
+non-blocking daemon thread BEFORE returning the HTTP JSON response.
 """
 
 from __future__ import annotations
@@ -11,14 +11,21 @@ import re
 import threading
 import time
 from dataclasses import dataclass
+from datetime import date
 from typing import Any, Callable, Dict, Optional
 
+from study_engine import (
+    format_next_exam_summary,
+    get_next_upcoming_exam,
+    get_subject_chapters,
+)
+
 WAKE_FILLER_RE = re.compile(
-    r"^(?:(?:hey|ok|okay|hi|yo)\s+)?(?:jarvis|jarvish|jarves|jarvas)[\s,.:;-]*",
+    r"^(?:(?:hey|ok|okay|hi|yo|bro)\s+)?(?:jarvis|jarvish|jarves|jarvas)[\s,.:;-]*",
     re.IGNORECASE,
 )
 POLITE_PREFIX_RE = re.compile(
-    r"^(?:please|can\s+you|could\s+you|would\s+you|kindly|just|go\s+ahead\s+and)\s+",
+    r"^(?:bro|please|can\s+you|could\s+you|would\s+you|kindly|just|go\s+ahead\s+and)\s+",
     re.IGNORECASE,
 )
 TRAILING_PLEASE_RE = re.compile(r"[\s,]+please[.!?]*$", re.IGNORECASE)
@@ -68,10 +75,12 @@ APP_ALIASES: Dict[str, tuple[str, str]] = {
     "mspaint": ("paint", "Paint"),
     "snipping tool": ("snipping", "Snipping Tool"),
     "task manager": ("task_manager", "Task Manager"),
-    "shapr3d": ("shapr3d", "Shapr3D"),
-    "shapr 3d": ("shapr3d", "Shapr3D"),
-    "shapr": ("shapr3d", "Shapr3D"),
 }
+
+SUBJECT_KEYWORDS_RE = re.compile(
+    r"\b(social\s*science|sst|social|history|geography|science|physics|chemistry|biology|math|maths|mathematics|english|hindi|french)\b",
+    re.IGNORECASE,
+)
 
 
 @dataclass(frozen=True)
@@ -81,6 +90,10 @@ class FastMatch:
     parameters: Dict[str, Any]
     reply: str
     spoken_text: str
+    ui_action: Optional[str] = None
+    timer_seconds: Optional[int] = None
+    timer_label: Optional[str] = None
+    skip_thread: bool = False
 
 
 def _normalize_command(raw_text: str) -> str:
@@ -95,10 +108,118 @@ def _normalize_command(raw_text: str) -> str:
     return re.sub(r"\s+", " ", txt)
 
 
+def _format_short_date(iso_date: Optional[str]) -> str:
+    if not iso_date:
+        return ""
+    try:
+        d = date.fromisoformat(str(iso_date)[:10])
+        return d.strftime("%b %d").replace(" 0", " ")
+    except ValueError:
+        return str(iso_date)
+
+
+def _extract_subject(text: str) -> Optional[str]:
+    m = SUBJECT_KEYWORDS_RE.search(text)
+    return m.group(1).strip() if m else None
+
+
 def _match_intent(text: str) -> Optional[FastMatch]:
     if not text:
         return None
     low = text.lower()
+
+    # ------------------------------------------------------------
+    # 0. SYLLABUS-AWARE EXAM & STUDY SPRINT ENGINE (< 5ms)
+    # ------------------------------------------------------------
+    # Never intercept real AI doubts like "quiz me on Colonial Era" or "explain ..."
+    if re.match(
+        r"^(?:what(?:'s|\s+is|\s+are)?\s+(?:(?:chapters?|topics?)\s+(?:are\s+)?)?(?:coming(?:\s+up)?(?:\s+in|\s+on|\s+for)?|in|on|for|is\s+the\s+syllabus(?:\s+for)?|the\s+syllabus(?:\s+for)?)|when\s+is)\s+(?:my\s+|our\s+|the\s+)?(?:next\s+|upcoming\s+)?(?:(?:social\s*science|sst|social|history|geography|science|physics|chemistry|biology|math|maths|mathematics|english|hindi|french)\s+)?(?:exam|test|paper|syllabus)\b",
+        low,
+    ) or re.match(
+        r"^(?:show|tell\s+me)\s+(?:my\s+|the\s+)?(?:next\s+|upcoming\s+)?(?:exam\s+syllabus|syllabus)\b",
+        low,
+    ):
+        subj_hint = _extract_subject(low)
+        summary = format_next_exam_summary(subject=subj_hint)
+        return FastMatch(
+            action_id="syllabus_lookup",
+            tool_name="laptop_syllabus_info",
+            parameters={"subject": subj_hint} if subj_hint else {},
+            reply=summary,
+            spoken_text=summary,
+            skip_thread=True,
+        )
+
+    # Study Sprint / Exam Sprint (launches exam YouTube + triggers HUD Focus Timer!)
+    if re.match(
+        r"^(?:start|begin|launch|activate|turn\s+on)\s+(?:a\s+|my\s+|the\s+)?(?:(?:25\s*min(?:ute)?\s+)?(?:study|exam|revision|focus)\s+sprint|(?:social\s*science|sst|science|math|maths|english|hindi|french)\s+sprint|study\s+mode|exam\s+sprint)$",
+        low,
+    ) or low in ("study sprint", "exam sprint", "study mode"):
+        subj_hint = _extract_subject(low)
+        subj_info = get_subject_chapters(subj_hint) if subj_hint else get_next_upcoming_exam()
+        subj_name = (subj_info or {}).get("name") or "Exam"
+        chapters = (subj_info or {}).get("chapters") or []
+        first_ch = chapters[0].get("title") if chapters else "Revision One Shot"
+        msg = f"Locking in a 25-minute study sprint for {subj_name} — pulling up {first_ch} on YouTube now."
+        return FastMatch(
+            action_id="study_sprint",
+            tool_name="laptop_study_sprint",
+            parameters={"subject": subj_hint} if subj_hint else {},
+            reply=msg,
+            spoken_text=msg,
+            ui_action="start_focus_timer",
+            timer_seconds=1500,
+            timer_label=f"{subj_name} Sprint",
+        )
+
+    # Direct Exam YouTube / PW Class 8 Chapter Launcher
+    is_exam_yt_cmd = bool(
+        re.search(
+            r"^(?:open|launch|play|start|put\s+on|watch)\s+.*?(?:for\s+(?:my\s+)?exam|my\s+exam(?:\s+chapter|\s+video|\s+syllabus)?|exam\s+(?:chapter|syllabus|video|one\s*shot)|pw\s+class\s*8\s+exam(?:\s+chapter)?|(?:social\s*science|sst|history|geography|science|physics|chemistry|biology|math|maths|mathematics|english|hindi|french)\s+(?:exam|syllabus|chapter))",
+            low,
+        )
+        or re.search(
+            r"^(?:open\s+youtube|play|start|watch)\s+.*?\b(?:syllabus|exam\s+chapter)\b",
+            low,
+        )
+    )
+    if is_exam_yt_cmd:
+        subj_hint = _extract_subject(low)
+        subj_info = get_subject_chapters(subj_hint) if subj_hint else get_next_upcoming_exam()
+        subj_name = (subj_info or {}).get("name") or "your next exam"
+        date_nice = _format_short_date((subj_info or {}).get("date"))
+        chapters = (subj_info or {}).get("chapters") or []
+        ch_title = chapters[0].get("title") if chapters else "exam revision"
+        date_bit = f" on {date_nice}" if date_nice else ""
+        prefix = "Next exam's " if not subj_hint else ""
+        msg = f"{prefix}{subj_name}{date_bit} — pulling up {ch_title} right now."
+        return FastMatch(
+            action_id="exam_youtube_launch",
+            tool_name="laptop_exam_youtube",
+            parameters={
+                "subject": subj_hint,
+                "prefer_pw": True,
+            },
+            reply=msg,
+            spoken_text=msg,
+        )
+
+    # Explicit "play pw class 8 <topic>" or "open pw class 8 <topic>" -> real YouTube lecture autoplay
+    m_pw_c8 = re.match(
+        r"^(?:play|open|watch|start)\s+(?:pw\s+class\s*8|class\s*8\s+pw)\s+(.+)$",
+        text,
+        re.IGNORECASE,
+    )
+    if m_pw_c8:
+        topic = m_pw_c8.group(1).strip()
+        subj_hint = _extract_subject(topic)
+        return FastMatch(
+            action_id="pw_class8_youtube",
+            tool_name="laptop_exam_youtube",
+            parameters={"subject": subj_hint, "chapter": topic, "prefer_pw": True},
+            reply=f"Pulling up PW Class 8 {topic} on YouTube now.",
+            spoken_text=f"Pulling up PW Class 8 {topic} now.",
+        )
 
     # ------------------------------------------------------------
     # 1. SPOTIFY & MUSIC PLAYBACK
@@ -108,8 +229,8 @@ def _match_intent(text: str) -> Optional[FastMatch]:
             action_id="spotify_open",
             tool_name="laptop_open_app",
             parameters={"app": "spotify"},
-            reply="Opening Spotify, Sir.",
-            spoken_text="Opening Spotify, Sir.",
+            reply="On it—opening Spotify now.",
+            spoken_text="On it—opening Spotify now.",
         )
 
     if re.match(
@@ -120,11 +241,10 @@ def _match_intent(text: str) -> Optional[FastMatch]:
             action_id="spotify_playlist",
             tool_name="laptop_spotify_control",
             parameters={"action": "play_my_playlist"},
-            reply="Playing your playlist on Spotify, Sir.",
-            spoken_text="Playing your playlist on Spotify, Sir.",
+            reply="Firing up your playlist on Spotify.",
+            spoken_text="Firing up your playlist.",
         )
 
-    # Play song on Spotify (explicit "on spotify", "spotify play", or generic "play <song>")
     m_sp1 = re.match(r"^(?:play|search|put\s+on)\s+(.+?)\s+on\s+spotify$", text, re.IGNORECASE)
     m_sp2 = re.match(r"^spotify\s+play\s+(.+)$", text, re.IGNORECASE)
     m_sp3 = re.match(r"^play\s+(?:the\s+)?(?:song|track)\s+(.+)$", text, re.IGNORECASE)
@@ -145,6 +265,11 @@ def _match_intent(text: str) -> Optional[FastMatch]:
             "youtube",
             "video",
             "lecture",
+            "chapter",
+            "syllabus",
+            "exam",
+            "class 8",
+            "one shot",
             "chess",
             "roblox",
             "pw ",
@@ -158,8 +283,8 @@ def _match_intent(text: str) -> Optional[FastMatch]:
             action_id="spotify_play_song",
             tool_name="laptop_spotify_control",
             parameters={"action": "play_song", "query": song_query},
-            reply=f"Playing {song_query} on Spotify, Sir.",
-            spoken_text=f"Playing {song_query} on Spotify, Sir.",
+            reply=f"Putting on {song_query} on Spotify.",
+            spoken_text=f"Playing {song_query} on Spotify.",
         )
 
     if re.match(
@@ -169,8 +294,8 @@ def _match_intent(text: str) -> Optional[FastMatch]:
             action_id="media_pause",
             tool_name="laptop_spotify_control",
             parameters={"action": "pause"},
-            reply="Paused playback, Sir.",
-            spoken_text="Paused, Sir.",
+            reply="Paused playback.",
+            spoken_text="Paused.",
         )
 
     if re.match(
@@ -181,8 +306,8 @@ def _match_intent(text: str) -> Optional[FastMatch]:
             action_id="media_resume",
             tool_name="laptop_spotify_control",
             parameters={"action": "play"},
-            reply="Resuming music, Sir.",
-            spoken_text="Resuming, Sir.",
+            reply="Back on.",
+            spoken_text="Back on.",
         )
 
     if re.match(r"^(?:next\s+(?:song|track)|skip(?:\s+(?:this\s+)?(?:song|track))?)$", low):
@@ -190,8 +315,8 @@ def _match_intent(text: str) -> Optional[FastMatch]:
             action_id="media_next",
             tool_name="laptop_spotify_control",
             parameters={"action": "next"},
-            reply="Next track, Sir.",
-            spoken_text="Next track, Sir.",
+            reply="Skipping to the next track.",
+            spoken_text="Next track.",
         )
 
     if re.match(
@@ -202,8 +327,8 @@ def _match_intent(text: str) -> Optional[FastMatch]:
             action_id="media_prev",
             tool_name="laptop_spotify_control",
             parameters={"action": "previous"},
-            reply="Previous track, Sir.",
-            spoken_text="Previous track, Sir.",
+            reply="Going back to the previous track.",
+            spoken_text="Previous track.",
         )
 
     if re.match(
@@ -213,8 +338,8 @@ def _match_intent(text: str) -> Optional[FastMatch]:
             action_id="spotify_shuffle",
             tool_name="laptop_spotify_control",
             parameters={"action": "shuffle"},
-            reply="Toggled Spotify shuffle, Sir.",
-            spoken_text="Toggled shuffle, Sir.",
+            reply="Toggled Spotify shuffle.",
+            spoken_text="Shuffle toggled.",
         )
 
     # ------------------------------------------------------------
@@ -228,8 +353,8 @@ def _match_intent(text: str) -> Optional[FastMatch]:
             action_id="pw_study",
             tool_name="laptop_pw_control",
             parameters={"action": "study"},
-            reply="Opening Physics Wallah, Sir.",
-            spoken_text="Opening Physics Wallah, Sir.",
+            reply="Opening Physics Wallah now.",
+            spoken_text="Opening Physics Wallah.",
         )
 
     if re.match(r"^(?:open|show)\s+(?:pw\s+batches|my\s+batches|batches\s+on\s+pw)$", low):
@@ -237,8 +362,8 @@ def _match_intent(text: str) -> Optional[FastMatch]:
             action_id="pw_batches",
             tool_name="laptop_pw_control",
             parameters={"action": "batches"},
-            reply="Opening Physics Wallah batches, Sir.",
-            spoken_text="Opening PW batches, Sir.",
+            reply="Opening your PW batches.",
+            spoken_text="Opening PW batches.",
         )
 
     if re.match(
@@ -248,8 +373,8 @@ def _match_intent(text: str) -> Optional[FastMatch]:
             action_id="pw_tests",
             tool_name="laptop_pw_control",
             parameters={"action": "tests"},
-            reply="Opening Physics Wallah test series, Sir.",
-            spoken_text="Opening PW tests, Sir.",
+            reply="Opening PW test series.",
+            spoken_text="Opening PW tests.",
         )
 
     if re.match(r"^(?:open|show)\s+(?:pw\s+dpp|my\s+dpp|dpp)$", low):
@@ -257,8 +382,8 @@ def _match_intent(text: str) -> Optional[FastMatch]:
             action_id="pw_dpp",
             tool_name="laptop_pw_control",
             parameters={"action": "dpp"},
-            reply="Opening Physics Wallah DPP, Sir.",
-            spoken_text="Opening PW DPP, Sir.",
+            reply="Opening your PW DPPs.",
+            spoken_text="Opening PW DPP.",
         )
 
     if re.match(r"^(?:open|show)\s+(?:pw\s+library|pw\s+notes)$", low):
@@ -266,8 +391,8 @@ def _match_intent(text: str) -> Optional[FastMatch]:
             action_id="pw_library",
             tool_name="laptop_pw_control",
             parameters={"action": "library"},
-            reply="Opening Physics Wallah library, Sir.",
-            spoken_text="Opening PW library, Sir.",
+            reply="Opening PW Library.",
+            spoken_text="Opening PW library.",
         )
 
     m_pw = re.match(
@@ -282,8 +407,8 @@ def _match_intent(text: str) -> Optional[FastMatch]:
                 action_id="pw_lecture",
                 tool_name="laptop_pw_control",
                 parameters={"action": "search_lecture", "query": topic},
-                reply=f"Opening Physics Wallah for {topic}, Sir.",
-                spoken_text=f"Opening PW {topic}, Sir.",
+                reply=f"Pulling up {topic} on Physics Wallah.",
+                spoken_text=f"Opening PW {topic}.",
             )
 
     # ------------------------------------------------------------
@@ -291,14 +416,15 @@ def _match_intent(text: str) -> Optional[FastMatch]:
     # ------------------------------------------------------------
     m_yt1 = re.match(r"^(?:play|watch|open)\s+(.+?)\s+on\s+youtube$", text, re.IGNORECASE)
     m_yt2 = re.match(r"^youtube\s+(?:play|watch)\s+(.+)$", text, re.IGNORECASE)
-    if m_yt1 or m_yt2:
-        yt_query = (m_yt1 or m_yt2).group(1).strip()  # type: ignore[union-attr]
+    m_yt3 = re.match(r"^search\s+youtube\s+for\s+(.+)$", text, re.IGNORECASE)
+    if m_yt1 or m_yt2 or m_yt3:
+        yt_query = (m_yt1 or m_yt2 or m_yt3).group(1).strip()  # type: ignore[union-attr]
         return FastMatch(
             action_id="youtube_play",
             tool_name="laptop_youtube_play",
             parameters={"query": yt_query},
-            reply=f"Playing {yt_query} on YouTube, Sir.",
-            spoken_text=f"Playing {yt_query} on YouTube, Sir.",
+            reply=f"Playing {yt_query} on YouTube.",
+            spoken_text=f"Playing {yt_query} on YouTube.",
         )
 
     if re.match(r"^(?:open|launch|start)\s+youtube$", low):
@@ -306,8 +432,8 @@ def _match_intent(text: str) -> Optional[FastMatch]:
             action_id="youtube_open",
             tool_name="laptop_youtube_play",
             parameters={},
-            reply="Opening YouTube, Sir.",
-            spoken_text="Opening YouTube, Sir.",
+            reply="Opening YouTube.",
+            spoken_text="Opening YouTube.",
         )
 
     m_google = re.match(r"^(?:google|search\s+google\s+for|search\s+for)\s+(.+)$", text, re.IGNORECASE)
@@ -317,8 +443,8 @@ def _match_intent(text: str) -> Optional[FastMatch]:
             action_id="google_search",
             tool_name="laptop_browser_automate",
             parameters={"action": "google_search", "query": gq},
-            reply=f"Searching Google for {gq}, Sir.",
-            spoken_text=f"Searching Google for {gq}, Sir.",
+            reply=f"Searching Google for {gq}.",
+            spoken_text=f"Searching Google for {gq}.",
         )
 
     m_wolfram = re.match(r"^wolfram(?:\s+alpha)?\s+(.+)$", text, re.IGNORECASE)
@@ -328,8 +454,8 @@ def _match_intent(text: str) -> Optional[FastMatch]:
             action_id="wolfram_search",
             tool_name="laptop_browser_automate",
             parameters={"action": "wolfram", "query": wq},
-            reply=f"Querying WolframAlpha for {wq}, Sir.",
-            spoken_text=f"Querying WolframAlpha, Sir.",
+            reply=f"Checking WolframAlpha for {wq}.",
+            spoken_text="Checking WolframAlpha.",
         )
 
     m_wiki = re.match(r"^(?:wikipedia|wiki)\s+(.+)$", text, re.IGNORECASE)
@@ -339,19 +465,17 @@ def _match_intent(text: str) -> Optional[FastMatch]:
             action_id="wikipedia_search",
             tool_name="laptop_browser_automate",
             parameters={"action": "wikipedia", "query": wk},
-            reply=f"Searching Wikipedia for {wk}, Sir.",
-            spoken_text=f"Searching Wikipedia, Sir.",
+            reply=f"Opening Wikipedia for {wk}.",
+            spoken_text="Opening Wikipedia.",
         )
 
     # ------------------------------------------------------------
     # 4. INSTANT WORKSPACE ROUTINES
     # ------------------------------------------------------------
     routine_map = {
-        "study mode": ("study_mode", "Activating Study Mode, Sir."),
-        "coding mode": ("coding_mode", "Activating Coding Mode, Sir."),
-        "focus mode": ("focus_mode", "Activating Focus Mode, Sir."),
-        "chill mode": ("chill_mode", "Activating Chill Mode, Sir."),
-        "exam sprint": ("exam_sprint", "Activating Exam Sprint, Sir."),
+        "coding mode": ("coding_mode", "Spinning up Coding Mode now."),
+        "focus mode": ("focus_mode", "Locking in Focus Mode."),
+        "chill mode": ("chill_mode", "Switching to Chill Mode."),
     }
     clean_routine = re.sub(r"^(?:activate|start|enable|turn\s+on)\s+", "", low).strip()
     if clean_routine in routine_map:
@@ -375,8 +499,8 @@ def _match_intent(text: str) -> Optional[FastMatch]:
             action_id="volume_up",
             tool_name="laptop_system_control",
             parameters={"action": "volume_up"},
-            reply="Volume up, Sir.",
-            spoken_text="Volume up, Sir.",
+            reply="Turned volume up.",
+            spoken_text="Volume up.",
         )
 
     if re.match(
@@ -387,8 +511,8 @@ def _match_intent(text: str) -> Optional[FastMatch]:
             action_id="volume_down",
             tool_name="laptop_system_control",
             parameters={"action": "volume_down"},
-            reply="Volume down, Sir.",
-            spoken_text="Volume down, Sir.",
+            reply="Turned volume down.",
+            spoken_text="Volume down.",
         )
 
     if re.match(r"^(?:un)?mute(?:\s+(?:the\s+)?(?:laptop|audio|sound|volume))?$", low):
@@ -396,8 +520,8 @@ def _match_intent(text: str) -> Optional[FastMatch]:
             action_id="mute",
             tool_name="laptop_system_control",
             parameters={"action": "mute"},
-            reply="Toggled mute, Sir.",
-            spoken_text="Toggled mute, Sir.",
+            reply="Toggled mute.",
+            spoken_text="Toggled mute.",
         )
 
     if re.match(r"^(?:brightness\s+up|increase\s+brightness|screen\s+brighter|brighter)$", low):
@@ -405,8 +529,8 @@ def _match_intent(text: str) -> Optional[FastMatch]:
             action_id="brightness_up",
             tool_name="laptop_system_control",
             parameters={"action": "brightness_up"},
-            reply="Brightness up, Sir.",
-            spoken_text="Brightness up, Sir.",
+            reply="Brightness up.",
+            spoken_text="Brightness up.",
         )
 
     if re.match(r"^(?:brightness\s+down|decrease\s+brightness|dim\s+(?:the\s+)?screen|dimmer)$", low):
@@ -414,23 +538,23 @@ def _match_intent(text: str) -> Optional[FastMatch]:
             action_id="brightness_down",
             tool_name="laptop_system_control",
             parameters={"action": "brightness_down"},
-            reply="Brightness down, Sir.",
-            spoken_text="Brightness down, Sir.",
+            reply="Brightness down.",
+            spoken_text="Brightness down.",
         )
 
     browser_map = {
-        "new tab": ("new_tab", "Opened new tab, Sir."),
-        "open a new tab": ("new_tab", "Opened new tab, Sir."),
-        "open new tab": ("new_tab", "Opened new tab, Sir."),
-        "close tab": ("close_tab", "Closed tab, Sir."),
-        "close this tab": ("close_tab", "Closed tab, Sir."),
-        "next tab": ("next_tab", "Next tab, Sir."),
-        "previous tab": ("prev_tab", "Previous tab, Sir."),
-        "prev tab": ("prev_tab", "Previous tab, Sir."),
-        "fullscreen": ("fullscreen", "Toggled fullscreen, Sir."),
-        "toggle fullscreen": ("fullscreen", "Toggled fullscreen, Sir."),
-        "scroll down": ("scroll_down", "Scrolled down, Sir."),
-        "scroll up": ("scroll_up", "Scrolled up, Sir."),
+        "new tab": ("new_tab", "Opened a new tab."),
+        "open a new tab": ("new_tab", "Opened a new tab."),
+        "open new tab": ("new_tab", "Opened a new tab."),
+        "close tab": ("close_tab", "Closed tab."),
+        "close this tab": ("close_tab", "Closed tab."),
+        "next tab": ("next_tab", "Next tab."),
+        "previous tab": ("prev_tab", "Previous tab."),
+        "prev tab": ("prev_tab", "Previous tab."),
+        "fullscreen": ("fullscreen", "Toggled fullscreen."),
+        "toggle fullscreen": ("fullscreen", "Toggled fullscreen."),
+        "scroll down": ("scroll_down", "Scrolled down."),
+        "scroll up": ("scroll_up", "Scrolled up."),
     }
     if low in browser_map:
         bact, bmsg = browser_map[low]
@@ -447,64 +571,64 @@ def _match_intent(text: str) -> Optional[FastMatch]:
             action_id="minimize_all",
             tool_name="laptop_system_control",
             parameters={"action": "minimize_all"},
-            reply="Showing desktop, Sir.",
-            spoken_text="Showing desktop, Sir.",
+            reply="Showing desktop.",
+            spoken_text="Showing desktop.",
         )
     if low in ("snap left", "snap window left"):
         return FastMatch(
             action_id="snap_left",
             tool_name="laptop_desktop_automate",
             parameters={"action": "snap_left"},
-            reply="Snapped window left, Sir.",
-            spoken_text="Snapped left, Sir.",
+            reply="Snapped window left.",
+            spoken_text="Snapped left.",
         )
     if low in ("snap right", "snap window right"):
         return FastMatch(
             action_id="snap_right",
             tool_name="laptop_desktop_automate",
             parameters={"action": "snap_right"},
-            reply="Snapped window right, Sir.",
-            spoken_text="Snapped right, Sir.",
+            reply="Snapped window right.",
+            spoken_text="Snapped right.",
         )
     if low in ("maximize window", "maximize this window"):
         return FastMatch(
             action_id="maximize_window",
             tool_name="laptop_desktop_automate",
             parameters={"action": "maximize_window"},
-            reply="Maximized window, Sir.",
-            spoken_text="Maximized window, Sir.",
+            reply="Maximized window.",
+            spoken_text="Maximized.",
         )
     if low in ("minimize window", "minimize this window"):
         return FastMatch(
             action_id="minimize_window",
             tool_name="laptop_desktop_automate",
             parameters={"action": "minimize_window"},
-            reply="Minimized window, Sir.",
-            spoken_text="Minimized window, Sir.",
+            reply="Minimized window.",
+            spoken_text="Minimized.",
         )
     if low in ("switch window", "alt tab", "next window"):
         return FastMatch(
             action_id="switch_window",
             tool_name="laptop_system_control",
             parameters={"action": "switch_window"},
-            reply="Switched window, Sir.",
-            spoken_text="Switched window, Sir.",
+            reply="Switched window.",
+            spoken_text="Switched.",
         )
     if low in ("lock screen", "lock laptop", "lock computer", "lock windows"):
         return FastMatch(
             action_id="lock_screen",
             tool_name="laptop_system_control",
             parameters={"action": "lock_screen"},
-            reply="Locking your laptop, Sir.",
-            spoken_text="Locking laptop, Sir.",
+            reply="Locking laptop now.",
+            spoken_text="Locking laptop.",
         )
     if low in ("take a screenshot", "screenshot", "save screenshot", "capture screenshot"):
         return FastMatch(
             action_id="screenshot_save",
             tool_name="laptop_system_control",
             parameters={"action": "screenshot_save"},
-            reply="Saved screenshot to Desktop, Sir.",
-            spoken_text="Saved screenshot, Sir.",
+            reply="Saved screenshot to Desktop.",
+            spoken_text="Saved screenshot.",
         )
 
     # ------------------------------------------------------------
@@ -519,8 +643,8 @@ def _match_intent(text: str) -> Optional[FastMatch]:
                 action_id=f"open_{app_key}",
                 tool_name="laptop_open_app",
                 parameters={"app": app_key},
-                reply=f"Opening {app_label}, Sir.",
-                spoken_text=f"Opening {app_label}, Sir.",
+                reply=f"On it—opening {app_label}.",
+                spoken_text=f"Opening {app_label}.",
             )
 
     return None
@@ -547,17 +671,18 @@ def match_and_dispatch(
             "dispatch_ms": round((time.perf_counter() - t0) * 1000, 2),
         }
 
-    if not dry_run:
+    if not dry_run and not matched.skip_thread:
         def _run_bg() -> None:
             try:
                 execute_fn(matched.tool_name, matched.parameters)
             except Exception:
-                # Non-blocking background execution never crashes the API server
                 pass
 
-        threading.Thread(target=_run_bg, daemon=True, name=f"jarvis-fast-{matched.action_id}").start()
+        threading.Thread(
+            target=_run_bg, daemon=True, name=f"jarvis-fast-{matched.action_id}"
+        ).start()
 
-    return {
+    out: Dict[str, Any] = {
         "ok": True,
         "matched": True,
         "dry_run": dry_run,
@@ -568,3 +693,10 @@ def match_and_dispatch(
         "spoken_text": matched.spoken_text,
         "dispatch_ms": round((time.perf_counter() - t0) * 1000, 2),
     }
+    if matched.ui_action:
+        out["ui_action"] = matched.ui_action
+    if matched.timer_seconds:
+        out["timer_seconds"] = matched.timer_seconds
+    if matched.timer_label:
+        out["timer_label"] = matched.timer_label
+    return out

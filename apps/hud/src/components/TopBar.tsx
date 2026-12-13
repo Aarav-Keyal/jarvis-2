@@ -242,7 +242,7 @@ export function TopBar({
             type="button"
             className="btn-pill"
             onClick={onOpenFeatures}
-            title="J.A.R.V.I.S. Mark III Features & Voice Matrix"
+            title="J.A.R.V.I.S. Mark V Features & Voice Matrix"
           >
             <Sparkles size={13} style={{ color: 'var(--accent)' }} />
             <span className="hide-sm">Features</span>

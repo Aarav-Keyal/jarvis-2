@@ -1,0 +1,121 @@
+{
+  "school": "Neerja Modi School (NMS)",
+  "grade": "Class 8",
+  "exam_name": "Periodic Test-II (PT-II)",
+  "updated_at": "2026-12-13",
+  "subjects": [
+    {
+      "name": "Social Science",
+      "short": "SST",
+      "date": "2026-12-22",
+      "aliases": ["social science", "sst", "social", "history", "geography", "civics"],
+      "chapters": [
+        {
+          "branch": "History",
+          "title": "Chapter 4 - The Colonial Era in India",
+          "youtube_query": "PW Class 8 The Colonial Era in India one shot"
+        },
+        {
+          "branch": "Geography",
+          "title": "Chapter 1 - World Geography: Some Glimpses",
+          "youtube_query": "Class 8 World Geography Some Glimpses one shot"
+        }
+      ]
+    },
+    {
+      "name": "Science",
+      "short": "Science",
+      "date": "",
+      "aliases": ["science", "physics", "chemistry", "biology", "bio", "chem"],
+      "chapters": [
+        {
+          "branch": "Physics",
+          "title": "Chapter 6 - Pressure, Winds, Storms and Cyclones",
+          "youtube_query": "PW Class 8 Pressure Winds Storms and Cyclones one shot"
+        },
+        {
+          "branch": "Chemistry",
+          "title": "Chapter 8 - Nature of Matter: Elements, Compounds and Mixtures",
+          "youtube_query": "PW Class 8 Nature of Matter Elements Compounds and Mixtures one shot"
+        },
+        {
+          "branch": "Biology",
+          "title": "Chapter 12 - How Nature Works in Harmony",
+          "youtube_query": "PW Class 8 How Nature Works in Harmony one shot"
+        }
+      ]
+    },
+    {
+      "name": "Mathematics",
+      "short": "Math",
+      "date": "",
+      "aliases": ["math", "maths", "mathematics"],
+      "chapters": [
+        {
+          "branch": "Mathematics",
+          "title": "Chapter 8 - Percentage",
+          "youtube_query": "PW Class 8 Percentage one shot"
+        },
+        {
+          "branch": "Mathematics",
+          "title": "Chapter 10 - Variation & Direct/Inverse Proportions",
+          "youtube_query": "PW Class 8 Direct and Inverse Proportions one shot"
+        },
+        {
+          "branch": "Mathematics",
+          "title": "Chapter 15 - Visualising Solid Shapes",
+          "youtube_query": "PW Class 8 Visualising Solid Shapes one shot"
+        }
+      ]
+    },
+    {
+      "name": "English",
+      "short": "English",
+      "date": "",
+      "aliases": ["english", "eng", "literature"],
+      "chapters": [
+        {
+          "branch": "Literature",
+          "title": "Emperors on Ice",
+          "youtube_query": "Class 8 Emperors on Ice chapter summary"
+        },
+        {
+          "branch": "Literature",
+          "title": "The Lost World",
+          "youtube_query": "Class 8 The Lost World chapter summary"
+        },
+        {
+          "branch": "Literature",
+          "title": "Silk Road",
+          "youtube_query": "Class 8 Silk Road chapter summary"
+        }
+      ]
+    },
+    {
+      "name": "Hindi",
+      "short": "Hindi",
+      "date": "",
+      "aliases": ["hindi", "vyakaran"],
+      "chapters": [
+        {
+          "branch": "Hindi",
+          "title": "Chapter 10, Chapter 11, Mantra & Vyakaran",
+          "youtube_query": "Class 8 Hindi Vyakaran Mantra one shot"
+        }
+      ]
+    },
+    {
+      "name": "French",
+      "short": "French",
+      "date": "",
+      "aliases": ["french", "francais"],
+      "chapters": [
+        {
+          "branch": "French",
+          "title": "Leçon 5 & Leçon 6",
+          "youtube_query": "Class 8 French Lecon 5 and 6 grammar"
+        }
+      ]
+    }
+  ]
+}

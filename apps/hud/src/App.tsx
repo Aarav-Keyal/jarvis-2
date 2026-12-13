@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { CommandDock } from './components/CommandDock';
 import { CommandDrawer } from './components/CommandDrawer';
-import { DiagnosticsOverlay } from './components/DiagnosticsOverlay';
 import { FeaturesModal, type FeatureAction } from './components/FeaturesModal';
 import { FocusTimerOverlay, formatTimerDigits } from './components/FocusTimerOverlay';
 import { FollowupChips } from './components/FollowupChips';
@@ -11,7 +10,6 @@ import { SpeakingStage } from './components/SpeakingStage';
 import { TextingStage } from './components/TextingStage';
 import { ToastHost } from './components/ToastHost';
 import { TopBar } from './components/TopBar';
-import { VisorHudOverlay } from './components/VisorHudOverlay';
 import {
   isNativeCapacitor,
   loadStoredConfig,
@@ -39,7 +37,6 @@ import {
 } from './services/localDb';
 import { fetchN8nDashboard, pingN8nCloud, sendJarvisCommand } from './services/n8nClient';
 import { consumeUrlPairing } from './services/pairing';
-import { proactiveCopilot } from './services/proactiveCopilot';
 import { speechController, type VoiceState } from './services/speechRecognition';
 import {
   captureCameraFrame,
@@ -72,42 +69,24 @@ import type {
 import { getSmartWidgetSlot, WidgetManager } from './widgets/WidgetManager';
 
 const INITIAL_WELCOME =
-  '**J.A.R.V.I.S. 2.0 (Mark V)** online, Sir. All neural modules—**10-Layer 3D Core**, **Sub-Second Python Fast Engine**, **Single-Cam Logitech Optics**, **Badassium 3D CAD Lab**, **Hologram Forge**, and **15 Holographic Widgets**—are standing by.';
+  '**J.A.R.V.I.S. 2.0 (Mark V)** online, Aarav. Syllabus-aware Exam Prep, sub-second Python triggers (YouTube, PW, Spotify, Apps), Single-Cam Vision & 6 Study Widgets ready.';
 
 const WIDGET_DEFAULT_WIDTHS: Record<WidgetId, number> = {
   calculator: 300,
-  webcam: 320,
+  webcam: 325,
   timer: 290,
-  stopwatch: 290,
   music: 315,
-  vitals: 295,
   scratchpad: 310,
-  converter: 315,
-  periodic_table: 340,
   grapher: 330,
-  whiteboard: 350,
-  clock: 295,
-  holo_lab: 580,
-  forge: 520,
-  ar_telemetry: 390,
 };
 
 const ACTION_TO_WIDGET: Record<string, WidgetId> = {
   open_widget_calculator: 'calculator',
   open_widget_webcam: 'webcam',
   open_widget_timer: 'timer',
-  open_widget_stopwatch: 'stopwatch',
   open_widget_music: 'music',
-  open_widget_vitals: 'vitals',
   open_widget_scratchpad: 'scratchpad',
-  open_widget_converter: 'converter',
-  open_widget_periodic_table: 'periodic_table',
   open_widget_grapher: 'grapher',
-  open_widget_whiteboard: 'whiteboard',
-  open_widget_clock: 'clock',
-  open_widget_holo_lab: 'holo_lab',
-  open_widget_forge: 'forge',
-  open_widget_ar_telemetry: 'ar_telemetry',
 };
 
 export function App() {
@@ -163,8 +142,6 @@ export function App() {
 
   const [widgets, setWidgets] = useState<WidgetState[]>([]);
   const [featuresOpen, setFeaturesOpen] = useState(false);
-  const [diagnosticsOpen, setDiagnosticsOpen] = useState(false);
-  const [visorHudActive, setVisorHudActive] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [drawerTab, setDrawerTab] = useState<DrawerTab>('vault');
   const [dashData, setDashData] = useState<DashboardResponse | null>(null);
@@ -414,16 +391,12 @@ export function App() {
         if (dash.ok) {
           setDashData(dash);
           setOwnerMode(dash.mode === 'owner');
-          if (cfg.proactiveCopilot !== false) {
-            const alert = proactiveCopilot.evaluateMilestones(dash.milestones);
-            if (alert) pushToast(alert.toastText, alert.tone);
-          }
         }
       } catch {
         // Ignore transient dashboard sync failure
       }
     },
-    [pushToast]
+    []
   );
 
   const refreshVitals = useCallback(async () => {
@@ -438,15 +411,8 @@ export function App() {
       if (typeof vitals.vision_studio_live === 'boolean') {
         setVisionOnline(vitals.vision_studio_live);
       }
-      if (cfg.proactiveCopilot !== false) {
-        const alert = proactiveCopilot.evaluateVitals(vitals);
-        if (alert) {
-          pushToast(alert.toastText, alert.tone);
-          if (uiModeRef.current === 'speaking') void speakResponse(alert.spokenText);
-        }
-      }
     }
-  }, [pushToast, speakResponse]);
+  }, []);
 
   const openWidget = useCallback(
     (id: WidgetId, payload?: Record<string, unknown>) => {
@@ -454,9 +420,6 @@ export function App() {
       const nextZ = widgetZRef.current;
       setShockwaveKey((k) => k + 1);
       audioAnalyzer.playChime(920, 0.07, 0.05);
-
-      if (id === 'vitals') void refreshVitals();
-      if (id === 'clock') void refreshDashboard();
 
       setWidgets((prev) => {
         const exists = prev.find((w) => w.id === id);
@@ -489,7 +452,7 @@ export function App() {
         ];
       });
     },
-    [refreshDashboard, refreshVitals]
+    []
   );
 
   const focusWidget = useCallback((id: WidgetId) => {
@@ -512,27 +475,10 @@ export function App() {
     setWidgets((prev) => prev.filter((w) => w.id !== id));
   }, []);
 
-  const updateHoloPayload = useCallback(
-    (patch: Record<string, unknown>) => {
-      const exists = widgetsRef.current.some((w) => w.id === 'holo_lab' && w.open);
-      if (exists) {
-        setWidgets((prev) =>
-          prev.map((w) =>
-            w.id === 'holo_lab' ? { ...w, payload: { ...w.payload, ...patch } } : w
-          )
-        );
-      } else {
-        openWidget('holo_lab', patch);
-      }
-    },
-    [openWidget]
-  );
-
   const closeAllWidgets = useCallback(() => {
     setWidgets([]);
     setFeaturesOpen(false);
     setDrawerOpen(false);
-    setDiagnosticsOpen(false);
     setTimer((t) => ({ ...t, open: false }));
     presentVoiceReply(null);
     setFollowups([]);
@@ -549,46 +495,20 @@ export function App() {
     ) => {
       if (!action) return;
 
+      if (action === 'open_widget_features' || action === 'open_features_modal') {
+        setFeaturesOpen(true);
+        return;
+      }
+
       const widgetId = ACTION_TO_WIDGET[action];
       if (widgetId) {
         if (widgetId === 'timer' && Number(timerSeconds) > 0) {
-          startFocusTimer(Number(timerSeconds), timerLabel || 'FOCUS SPRINT', false);
+          startFocusTimer(Number(timerSeconds), timerLabel || 'STUDY SPRINT', false);
         }
         openWidget(widgetId, payload);
         return;
       }
 
-      if (action === 'explode_hologram') {
-        const explode = typeof payload?.explode === 'number' ? payload.explode : 1.0;
-        updateHoloPayload({ ...payload, explode });
-        return;
-      }
-      if (action === 'reassemble_hologram') {
-        updateHoloPayload({ ...payload, explode: 0 });
-        return;
-      }
-      if (action === 'slice_hologram') {
-        updateHoloPayload({
-          ...payload,
-          sliceEnabled: payload?.enabled !== false,
-          sliceHeight: typeof payload?.height === 'number' ? payload.height : 0,
-        });
-        return;
-      }
-      if (action === 'set_holo_shader') {
-        updateHoloPayload({ ...payload, shader: payload?.shader || 'xray' });
-        return;
-      }
-      if (action === 'start_diagnostics_sweep') {
-        setDiagnosticsOpen(true);
-        return;
-      }
-      if (action === 'toggle_visor_hud') {
-        setVisorHudActive((prev) =>
-          typeof payload?.enabled === 'boolean' ? payload.enabled : !prev
-        );
-        return;
-      }
       if (action === 'end_conversation') {
         voiceEngine.stop();
         speechController.setSpeakingPaused(false);
@@ -599,16 +519,12 @@ export function App() {
         return;
       }
 
-      if (action === 'open_features_modal') {
-        setFeaturesOpen(true);
-        return;
-      }
       if (action === 'close_all_widgets') {
         closeAllWidgets();
         return;
       }
       if (action === 'start_focus_timer' && Number(timerSeconds) > 0) {
-        startFocusTimer(Number(timerSeconds), timerLabel || 'FOCUS SPRINT', false);
+        startFocusTimer(Number(timerSeconds), timerLabel || 'STUDY SPRINT', false);
         openWidget('timer', payload);
         return;
       }
@@ -629,20 +545,8 @@ export function App() {
       openWidget,
       selectPersona,
       startFocusTimer,
-      updateHoloPayload,
     ]
   );
-
-  // Higher-frequency vitals polling while Vitals widget is visible
-  const vitalsWidgetOpen = widgets.some((w) => w.id === 'vitals' && w.open && !w.minimized);
-  useEffect(() => {
-    if (!vitalsWidgetOpen) return;
-    void refreshVitals();
-    const id = window.setInterval(() => {
-      void refreshVitals();
-    }, 4500);
-    return () => window.clearInterval(id);
-  }, [vitalsWidgetOpen, refreshVitals]);
 
   const sendCommand = useCallback(
     async (rawText: string, visual: VisualCapture | null = null) => {
@@ -655,7 +559,7 @@ export function App() {
       if (!visual) {
         const fast = matchLocalFastPath(cmd, laptopOnlineRef.current);
         if (fast.handled) {
-          if (fast.mark4Action?.action === 'end_conversation') {
+          if (fast.mark5Action?.action === 'end_conversation') {
             handleUiAction('end_conversation');
             setVoiceTranscript('Standing by · Say "Jarvis"');
             pushToast('Conversation ended · Wake Standby active');
@@ -690,8 +594,8 @@ export function App() {
           if (fast.openWidget) {
             openWidget(fast.openWidget.id, fast.openWidget.payload);
           }
-          if (fast.mark4Action) {
-            handleUiAction(fast.mark4Action.action, fast.mark4Action.payload);
+          if (fast.mark5Action) {
+            handleUiAction(fast.mark5Action.action, fast.mark5Action.payload);
           }
 
           let finalReply = fast.reply || 'Done, Sir.';
@@ -746,7 +650,16 @@ export function App() {
               text: cmd,
               persona: personaRef.current,
             });
-            setHudTag('LAPTOP OPS');
+            setHudTag(pyFast.ui_action === 'start_focus_timer' ? 'STUDY SPRINT' : 'LAPTOP OPS');
+
+            if (pyFast.ui_action) {
+              handleUiAction(
+                pyFast.ui_action,
+                undefined,
+                pyFast.timer_seconds,
+                pyFast.timer_label
+              );
+            }
 
             const finalReply = pyFast.reply || 'Done, Sir.';
             const finalSpoken = pyFast.spoken_text || finalReply;
@@ -1097,15 +1010,20 @@ export function App() {
     pushToast('Returned to Wake Standby — say "Jarvis" anytime');
   }, [pushToast]);
 
-  // Spacebar Barge-In / Interrupt while J.A.R.V.I.S. is speaking
+  // Spacebar Barge-In & Escape End-Conversation keyboard shortcuts
   useEffect(() => {
     const onKeyDown = (e: globalThis.KeyboardEvent) => {
-      if (e.code !== 'Space') return;
       const target = e.target as HTMLElement | null;
       const tag = target?.tagName?.toUpperCase();
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target?.isContentEditable) {
         return;
       }
+      if (e.code === 'Escape' && (conversationActiveRef.current || coreStateRef.current === 'speaking')) {
+        e.preventDefault();
+        void handleEndConversation();
+        return;
+      }
+      if (e.code !== 'Space') return;
       if (
         (coreStateRef.current === 'speaking' || voiceStateRef.current === 'SPEAKING') &&
         (conversationActiveRef.current || speechController.isWakeEnabled())
@@ -1116,7 +1034,7 @@ export function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [handleInterruptAndListen]);
+  }, [handleEndConversation, handleInterruptAndListen]);
 
   const handleMicTap = useCallback(async () => {
     if (coreStateRef.current === 'speaking') {
@@ -1263,12 +1181,6 @@ export function App() {
         case 'open_drawer':
           handleOpenDrawer();
           break;
-        case 'diagnostics':
-          setDiagnosticsOpen(true);
-          break;
-        case 'visor_hud':
-          setVisorHudActive((v) => !v);
-          break;
       }
     },
     [
@@ -1310,7 +1222,7 @@ export function App() {
 
   return (
     <>
-      {/* FULL-VIEWPORT FIXED 10-LAYER 3D IRON MAN HOLOGRAPHIC SPHERE BACKGROUND */}
+      {/* FULL-VIEWPORT FIXED 10-LAYER 3D HOLOGRAPHIC SPHERE BACKGROUND */}
       <HolographicSphere
         theme={theme}
         coreState={coreState}
@@ -1319,24 +1231,6 @@ export function App() {
         interactiveCore={Boolean(config.token) && !settingsOpen && !drawerOpen && !featuresOpen}
         onTapCore={() => void handleMicTap()}
       />
-
-      <VisorHudOverlay
-        active={visorHudActive}
-        vitalsData={vitalsData}
-        cloudOnline={cloudOnline}
-        persona={persona}
-        theme={theme}
-      />
-
-      {visorHudActive && (
-        <button
-          type="button"
-          className="visor-exit-pill btn-pill on"
-          onClick={() => setVisorHudActive(false)}
-        >
-          Mark 42 Visor ACTIVE • Turn Off
-        </button>
-      )}
 
       <div className="app-shell">
         <TopBar
@@ -1439,15 +1333,12 @@ export function App() {
           fileInputTriggerRef={fileInputTriggerRef}
         />
 
-        {/* 15 VOICE-ACTIVATED FLOATING HOLOGRAPHIC WIDGETS */}
+        {/* 6 ESSENTIAL STUDY & UTILITY WIDGETS */}
         <WidgetManager
           widgets={widgets}
           config={config}
-          activeTheme={theme}
           laptopOnline={laptopOnline}
           visionOnline={visionOnline}
-          vitalsData={vitalsData}
-          milestones={dashData?.milestones || []}
           timer={timer}
           onFocusWidget={focusWidget}
           onMoveWidget={moveWidget}
@@ -1496,64 +1387,7 @@ export function App() {
               pushToast('Laptop Agent offline — start Start_JARVIS_2.0_Complete.bat', 'warn');
             }
           }}
-          onExplodeSynced={(val) => {
-            setWidgets((prev) =>
-              prev.map((w) =>
-                w.id === 'holo_lab' ? { ...w, payload: { ...w.payload, explode: val } } : w
-              )
-            );
-          }}
-          onPromptForge={(forgePrompt) => {
-            void sendCommand(forgePrompt);
-          }}
-          onScanArFrame={async (capture) => {
-            const cfg = configRef.current;
-            if (!cfg.token) {
-              setSettingsOpen(true);
-              pushToast('Enter Access Token for AI AR pinning', 'warn');
-              return [];
-            }
-            try {
-              const res = await sendJarvisCommand(cfg, {
-                text: 'owner Aarav, inspect this AR camera frame and list 3 to 4 ultra-short object/telemetry tags separated by newlines (max 5 words per tag).',
-                source: 'jarvis_app',
-                ui_mode: uiModeRef.current,
-                persona_mode: personaRef.current,
-                device_id: 'web_ar_scanner',
-                image_base64: capture.base64,
-                image_mime: capture.mime,
-                image_source: 'camera',
-              });
-              const raw = res.reply || res.output || '';
-              appendMessage({
-                role: 'jarvis',
-                text: raw || 'AR Telemetry pinned.',
-                hudTag: res.hud_mode_tag || hudTag,
-              });
-              presentVoiceReply(res.spoken_text || raw);
-              return raw
-                .split(/\r?\n/)
-                .map((l) => l.replace(/^[-*•\d.)\s]+/, '').trim())
-                .filter((l) => l.length > 2)
-                .slice(0, 4);
-            } catch {
-              pushToast('AR Telemetry Vision scan failed', 'err');
-              return [];
-            }
-          }}
           onToast={pushToast}
-        />
-
-        <DiagnosticsOverlay
-          open={diagnosticsOpen}
-          config={config}
-          wakeEnabled={wakeEnabled}
-          onClose={() => setDiagnosticsOpen(false)}
-          onSpeakReport={(summary) => {
-            presentVoiceReply(summary);
-            appendMessage({ role: 'jarvis', text: summary, hudTag: 'MARK IV DIAGNOSTICS' });
-            if (uiModeRef.current === 'speaking') void speakResponse(summary);
-          }}
         />
 
         {!timerWidgetOpen && (

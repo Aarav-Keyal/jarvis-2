@@ -542,7 +542,7 @@ class JarvisSpeechController {
       }
 
       if (candidateAlpha >= 2) {
-        const waitMs = isLikelyInstantCommand(heard) ? 600 : 1250;
+        const waitMs = isLikelyInstantCommand(heard) ? 550 : 1200;
         this.silenceTimer = window.setTimeout(() => {
           if (this.voiceState === 'CONVERSATION_ACTIVE' && latestInterimUtterance.trim()) {
             dispatchCommand(latestInterimUtterance, false);

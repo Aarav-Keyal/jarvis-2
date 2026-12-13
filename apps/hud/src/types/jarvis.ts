@@ -20,35 +20,9 @@ export type WidgetId =
   | 'calculator'
   | 'webcam'
   | 'timer'
-  | 'stopwatch'
   | 'music'
-  | 'vitals'
   | 'scratchpad'
-  | 'converter'
-  | 'periodic_table'
-  | 'grapher'
-  | 'whiteboard'
-  | 'clock'
-  | 'holo_lab'
-  | 'forge'
-  | 'ar_telemetry';
-
-export type HoloModelId =
-  | 'arc_reactor'
-  | 'repulsor_turbine'
-  | 'mark_helmet'
-  | 'planetary_gear'
-  | 'geometry_solids'
-  | 'solar_orrery'
-  | 'custom_cad';
-
-export type HoloShaderMode = 'hologram' | 'wireframe' | 'xray' | 'thermal';
-
-export type ForgePresetId =
-  | 'projectile'
-  | 'pendulum'
-  | 'wave_interference'
-  | 'gravity_orbits';
+  | 'grapher';
 
 export type CameraDeviceOption = {
   deviceId: string;
@@ -60,25 +34,17 @@ export interface CameraPrefs {
   selectedDeviceId: string;
 }
 
-export type Mark4UiAction =
-  | 'open_widget_holo_lab'
-  | 'explode_hologram'
-  | 'reassemble_hologram'
-  | 'slice_hologram'
-  | 'set_holo_shader'
-  | 'open_widget_forge'
-  | 'start_diagnostics_sweep'
-  | 'open_widget_ar_telemetry'
-  | 'toggle_visor_hud'
+export type Mark5UiAction =
+  | 'open_widget_calculator'
+  | 'open_widget_timer'
+  | 'start_focus_timer'
+  | 'open_widget_grapher'
+  | 'open_widget_music'
+  | 'open_widget_scratchpad'
+  | 'open_widget_webcam'
+  | 'open_widget_features'
+  | 'close_all_widgets'
   | 'end_conversation';
-
-export interface SavedForgeApp {
-  id: string;
-  title: string;
-  prompt: string;
-  htmlCode: string;
-  createdAt: number;
-}
 
 export interface WidgetState {
   id: WidgetId;
@@ -97,7 +63,6 @@ export interface JarvisConfig {
   visionRelay: string;
   autoSpeak: boolean;
   voiceId: string;
-  proactiveCopilot?: boolean;
 }
 
 export interface VisualCapture {
@@ -137,6 +102,9 @@ export interface FastCommandResponse {
   reply?: string;
   spoken_text?: string;
   dispatch_ms?: number;
+  ui_action?: string;
+  timer_seconds?: number;
+  timer_label?: string;
 }
 
 export interface JarvisAppRequest {
@@ -160,7 +128,7 @@ export interface JarvisAppResponse {
   mode?: string;
   status?: string;
   ui_switch?: UiMode;
-  ui_action?: Mark4UiAction | (string & {});
+  ui_action?: Mark5UiAction | (string & {});
   widget_payload?: Record<string, unknown>;
   timer_seconds?: number;
   timer_label?: string;

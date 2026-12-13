@@ -48,6 +48,13 @@ from desktop_automation import (
 from pw_engine import handle_pw_control
 from spotify_engine import get_now_playing, handle_spotify_control
 from fast_trigger_engine import match_and_dispatch
+from study_engine import (
+    get_next_upcoming_exam,
+    launch_exam_youtube,
+    load_syllabus,
+    start_study_sprint,
+    update_syllabus_cache,
+)
 
 # ============================================================
 # CONFIGURATION & PATH RESOLUTION
@@ -609,6 +616,18 @@ def _dispatch_tool(tool_name: str, parameters: Dict[str, Any]) -> Dict[str, Any]
         return {"ok": True, "output": handle_pw_control(params)}
     if tool == "laptop_youtube_play":
         return {"ok": True, "output": handle_youtube_play(params)}
+    if tool == "laptop_exam_youtube":
+        res = launch_exam_youtube(
+            subject=params.get("subject"),
+            chapter_hint=params.get("chapter"),
+            prefer_pw=bool(params.get("prefer_pw", True)),
+        )
+        return {"ok": True, "output": res.get("browser_output", "Opened exam video."), "meta": res}
+    if tool == "laptop_study_sprint":
+        res = start_study_sprint(subject=params.get("subject"))
+        return {"ok": True, "output": res.get("browser_output", "Started study sprint."), "meta": res}
+    if tool == "laptop_syllabus_info":
+        return {"ok": True, "syllabus": load_syllabus(), "next_upcoming": get_next_upcoming_exam()}
     if tool == "laptop_browser_automate":
         return {"ok": True, "output": handle_browser_automate(params)}
     if tool == "laptop_desktop_automate":
@@ -663,6 +682,28 @@ def api_fast_command(
 ) -> Dict[str, Any]:
     verify_token(x_jarvis_pc_token)
     return match_and_dispatch(req.text, _dispatch_tool, dry_run=bool(req.dry_run))
+
+
+@app.get("/api/syllabus")
+def api_get_syllabus() -> Dict[str, Any]:
+    return {
+        "ok": True,
+        "syllabus": load_syllabus(),
+        "next_upcoming": get_next_upcoming_exam(),
+    }
+
+
+@app.post("/api/syllabus")
+def api_update_syllabus(
+    payload: Dict[str, Any], x_jarvis_pc_token: Optional[str] = Header(default=None)
+) -> Dict[str, Any]:
+    verify_token(x_jarvis_pc_token)
+    updated = update_syllabus_cache(payload)
+    return {
+        "ok": True,
+        "syllabus": updated,
+        "next_upcoming": get_next_upcoming_exam(),
+    }
 
 
 @app.post("/api/execute")

@@ -7,6 +7,7 @@ import { speechController } from './speechRecognition';
 export interface SpeakCallbacks {
   onStart?: (tier: TtsTier) => void;
   onEnd?: () => void;
+  preferInstantLocal?: boolean;
   preferFastLocalTts?: boolean;
 }
 
@@ -181,7 +182,7 @@ class JarvisVoiceEngine {
 
     try {
       // Fast local confirmation path (sub-second Python Fast-Trigger responses skip ElevenLabs network hop)
-      if (callbacks?.preferFastLocalTts) {
+      if (callbacks?.preferInstantLocal || callbacks?.preferFastLocalTts) {
         callbacks?.onStart?.('browser-british');
         await this.speakBritishSystemTts(text);
         callbacks?.onEnd?.();

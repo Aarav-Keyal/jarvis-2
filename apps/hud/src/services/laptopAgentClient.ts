@@ -78,7 +78,7 @@ export async function runFastLaptopCommand(
       method: 'POST',
       headers: buildHeaders(cfg.token),
       body: JSON.stringify({ text, dry_run: dryRun }),
-      signal: AbortSignal.timeout(1800),
+      signal: AbortSignal.timeout(1600),
     });
     if (!resp.ok) return null;
     return (await resp.json()) as FastCommandResponse;

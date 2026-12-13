@@ -1,6 +1,6 @@
-# J.A.R.V.I.S. 2.0 (Mark V — Instant Fast-Trigger Edition) — Cross-Platform AI Operating System Suite
+# J.A.R.V.I.S. 2.0 (Mark V — Best-Friend Study & Instant Python Edition)
 
-> **10-Layer Cinema 3D Holographic Sphere** + **Sub-Second Python Fast-Trigger (Spotify / PW / Apps / Media)** + **Continuous `"Jarvis"` → `"End"` Voice Loop** + **Logitech-First Single-Camera Vision** + **Badassium 3D CAD Lab** + **Hologram Forge Physics/AI Studio** + **15 Holographic Widgets** across **Windows 11 Desktop**, **Worldwide iPadOS PWA**, and **Native Installable Android APK**.
+> **10-Layer Cinema 3D Holographic Sphere** + **Syllabus-Aware Instant Exam Engine (`<1–2s` YouTube PW Autoplay)** + **Sub-Second Python Fast-Trigger (Spotify / PW / Apps / Media)** + **Simple `"Jarvis"` → `"End"` Voice Loop** + **Logitech-First Single-Camera Vision** + **6 Essential Study & Utility Widgets** across **Windows 11 Desktop**, **Worldwide iPadOS PWA**, and **Native Installable Android APK**.
 
 ---
 
@@ -9,7 +9,7 @@
 ```text
 JARVIS_2.0_MASTER/
 ├── apps/hud/                 # React 19 + TypeScript + Vite + Three.js GLSL + Tailwind v4 + Capacitor 6 Android
-├── services/laptop_agent/    # Modular FastAPI Windows 11 OS Engine (port 8000): fast_trigger_engine, spotify_engine, pw_engine, browser_engine, desktop_automation
+├── services/laptop_agent/    # FastAPI Windows 11 OS Engine (port 8000): study_engine, syllabus_cache.json, fast_trigger_engine, spotify_engine, pw_engine, browser_engine, desktop_automation
 ├── launchers/                # 1-Click Windows 11 Launcher, Cloudflare Tunnel & Local APK Builder
 └── .github/workflows/        # Automated GitHub Pages PWA deploy + GitHub Actions Android APK builder
 ```
@@ -21,8 +21,8 @@ JARVIS_2.0_MASTER/
   - Smooth GPU color morphing across **5 Themes**: `Molten Gold`, `Emerald Matrix`, `Arc Cyan`, `Neural Violet`, and `Crimson Protocol`.
   - Automatic 2D Canvas Fibonacci fallback if WebGL is unavailable.
 - **Zero-Clutter Zen Viewport & `✨ Features` Matrix**: Clean open-sky holographic screen by default with whisper-thin Liquid Glass Top Bar & bottom capsule. Click **`✨ Features`** (or say *"open features"*) to browse, search, and 1-click activate 30+ capabilities and natural voice phrases.
-- **12 Draggable Holographic Widgets (`apps/hud/src/widgets/`)**: Scientific Calculator, Live Optics Webcam (guaranteed hardware LED-off close), Focus Sprint Timer, Millisecond Stopwatch, Spotify Media Deck (with live `/api/now-playing`), Laptop Vitals Gauges, Scratchpad (syncs to Cloud Vault), STEM Unit & Base Converter, Searchable 118-Element Periodic Table, Interactive 2D Math Grapher, Apple Pencil/Mouse Holographic Whiteboard (`Ask J.A.R.V.I.S.`), and IST Clock & Countdown Radar.
-- **Continuous `"Jarvis"` → `"End"` Voice Loop + Sub-Second Python Fast-Trigger (`<30ms`)**: Say `"Jarvis"` once to talk continuously turn-by-turn with zero wakeup repetition (and say `"End"` anytime to return silently to Wake Standby). On Windows 11 (`127.0.0.1:8000`), `fast_trigger_engine.py` executes Spotify playlists/songs, Physics Wallah portals, YouTube autoplay, apps, and volume immediately in parallel threads—bypassing cloud latency completely.
+- **6 Essential Study & Utility Widgets (`apps/hud/src/widgets/`)**: Focus Sprint Timer, Scientific Calculator, Interactive 2D Math Grapher, Spotify Media Deck (with live `/api/now-playing`), Scratchpad (syncs to Cloud Vault), and Logitech-First Webcam Viewfinder.
+- **Syllabus-Aware Exam Engine + Continuous `"Jarvis"` → `"End"` Voice Loop + Sub-Second Python Fast-Trigger (`<30ms`)**: `study_engine.py` + `syllabus_cache.json` know upcoming PT-II exams for instant PW / one-shot YouTube autoplay (`< 1–2s`). Say `"Jarvis"` once to talk continuously turn-by-turn, and say `"End"` anytime to return silently to Wake Standby. On Windows 11 (`127.0.0.1:8000`), `fast_trigger_engine.py` runs Spotify, PW, YouTube, apps, and volume immediately on daemon threads—bypassing cloud latency completely.
 - **Modular Windows 11 Automation Suite (`services/laptop_agent/`)**: Dedicated `spotify_engine.py`, `pw_engine.py`, `browser_engine.py`, and `desktop_automation.py` modules powering Spotify playlist/song playback, Physics Wallah section navigation, Chrome/YouTube autoplay, Win32 window management, and Vision Studio (`port 8010`) bridging.
 - **6 Persona Modes**: `Auto`, `Executive`, `Math Olympiad` (KaTeX math rendering), `Exam Hack`, `Architect`, and `Deep Focus`.
 - **Tri-Tier Voice Engine**: Local ElevenLabs key-rotation pool (`:8000/api/tts`) → Cloud n8n TTS (`/jarvis-tts`) → British System Speech (`en-GB`).
