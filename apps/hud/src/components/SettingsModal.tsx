@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react';
 import {
-  ArrowLeftRight,
   Camera,
   CheckCircle2,
   Copy,
@@ -18,7 +17,6 @@ import { pingN8nCloud } from '../services/n8nClient';
 import { buildPairingUrl, generatePairingQrDataUrl } from '../services/pairing';
 import { checkVisionRelayHealth } from '../services/visionRelayClient';
 import type {
-  CameraCaptureMode,
   CameraDeviceOption,
   JarvisConfig,
   ThemeId,
@@ -270,109 +268,46 @@ export function SettingsModal({
           </div>
         </div>
 
-        {/* Dual-Camera Stereo Settings (Front Integrated + Side Logitech) */}
+        {/* Clean Single-Camera Selector (Logitech Preferred) */}
         <div className="dual-cam-box">
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-            <span className="form-lbl" style={{ marginBottom: 0 }}>
+            <label className="form-lbl" htmlFor="cfgCamSingle" style={{ marginBottom: 0 }}>
               <Camera size={11} style={{ display: 'inline', marginRight: 5 }} />
-              Dual-Camera Stereo Vision ({camDevices.length} detected)
-            </span>
-            <div style={{ display: 'flex', gap: 5 }}>
-              <button
-                type="button"
-                className="btn-pill"
-                style={{ fontSize: 10, padding: '2px 8px' }}
-                onClick={() => {
-                  void cameraManager.enumerateCameras(true).then((list) => {
-                    setCamDevices(list);
-                    setCamPrefs(cameraManager.getPrefs());
-                  });
-                }}
-              >
-                Detect
-              </button>
-              <button
-                type="button"
-                className="btn-pill"
-                style={{ fontSize: 10, padding: '2px 8px' }}
-                onClick={() => {
-                  cameraManager.swapFrontAndSide();
+              Primary Optics Camera ({camDevices.length} detected • Logitech Preferred)
+            </label>
+            <button
+              type="button"
+              className="btn-pill"
+              style={{ fontSize: 10, padding: '2px 8px' }}
+              onClick={() => {
+                void cameraManager.enumerateCameras(true).then((list) => {
+                  setCamDevices(list);
                   setCamPrefs(cameraManager.getPrefs());
-                }}
-              >
-                <ArrowLeftRight size={10} /> Swap Front / Side
-              </button>
-            </div>
+                });
+              }}
+            >
+              Detect
+            </button>
           </div>
 
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5, marginTop: 6 }}>
-            {(
-              [
-                { id: 'both', label: 'Dual Stereo (Both)' },
-                { id: 'front', label: 'Front Only' },
-                { id: 'side', label: 'Side Logitech Only' },
-              ] as Array<{ id: CameraCaptureMode; label: string }>
-            ).map((opt) => (
-              <button
-                key={opt.id}
-                type="button"
-                className={`btn-pill${camPrefs.mode === opt.id ? ' on' : ''}`}
-                style={{ fontSize: 10.5, padding: '3px 9px' }}
-                onClick={() => {
-                  cameraManager.setCaptureMode(opt.id);
-                  setCamPrefs(cameraManager.getPrefs());
-                }}
-              >
-                {opt.label}
-              </button>
-            ))}
-          </div>
-
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6, marginTop: 7 }}>
-            <div>
-              <label className="form-lbl" htmlFor="cfgCamFront" style={{ fontSize: 9.5 }}>
-                Front Camera
-              </label>
-              <select
-                id="cfgCamFront"
-                className="field"
-                style={{ fontSize: 11, padding: '5px 7px' }}
-                value={camPrefs.frontDeviceId}
-                onChange={(e) => {
-                  cameraManager.setFrontDevice(e.target.value);
-                  setCamPrefs(cameraManager.getPrefs());
-                }}
-              >
-                <option value="">Auto (Built-In)</option>
-                {camDevices.map((d) => (
-                  <option key={d.deviceId} value={d.deviceId}>
-                    {d.label}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className="form-lbl" htmlFor="cfgCamSide" style={{ fontSize: 9.5 }}>
-                Side (Logitech) Camera
-              </label>
-              <select
-                id="cfgCamSide"
-                className="field"
-                style={{ fontSize: 11, padding: '5px 7px' }}
-                value={camPrefs.sideDeviceId}
-                onChange={(e) => {
-                  cameraManager.setSideDevice(e.target.value);
-                  setCamPrefs(cameraManager.getPrefs());
-                }}
-              >
-                <option value="">Auto (External USB)</option>
-                {camDevices.map((d) => (
-                  <option key={d.deviceId} value={d.deviceId}>
-                    {d.label}
-                  </option>
-                ))}
-              </select>
-            </div>
+          <div style={{ marginTop: 7 }}>
+            <select
+              id="cfgCamSingle"
+              className="field"
+              style={{ fontSize: 11.5, padding: '6px 9px' }}
+              value={camPrefs.selectedDeviceId}
+              onChange={(e) => {
+                cameraManager.setSelectedDevice(e.target.value);
+                setCamPrefs(cameraManager.getPrefs());
+              }}
+            >
+              {camDevices.length === 0 && <option value="">Auto (Logitech / Built-In)</option>}
+              {camDevices.map((d) => (
+                <option key={d.deviceId} value={d.deviceId}>
+                  {d.preferred ? `★ ${d.label} (Preferred External)` : d.label}
+                </option>
+              ))}
+            </select>
           </div>
         </div>
 

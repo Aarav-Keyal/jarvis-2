@@ -8,7 +8,6 @@ interface VisorHudOverlayProps {
   cloudOnline: boolean;
   persona: PersonaMode;
   theme: ThemeId;
-  handPointerX?: number | null;
 }
 
 /**
@@ -20,7 +19,6 @@ export function VisorHudOverlay({
   cloudOnline,
   persona,
   theme,
-  handPointerX,
 }: VisorHudOverlayProps) {
   const [pointerNormX, setPointerNormX] = useState(0);
 
@@ -36,7 +34,7 @@ export function VisorHudOverlay({
 
   if (!active) return null;
 
-  const effectiveX = typeof handPointerX === 'number' ? (handPointerX - 0.5) * 2 : pointerNormX;
+  const effectiveX = pointerNormX;
   const headingDeg = Math.round(((180 + effectiveX * 70) + 360) % 360);
   const batteryPct = vitalsData?.battery ?? 100;
   const cpuPct = vitalsData?.cpu ?? 12;

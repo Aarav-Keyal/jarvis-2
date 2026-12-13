@@ -1,4 +1,4 @@
-import { FileText, Hand } from 'lucide-react';
+import { FileText, Square } from 'lucide-react';
 import type { VoiceState } from '../services/speechRecognition';
 import type { AppUsageItem, CoreState, TtsTier } from '../types/jarvis';
 
@@ -6,9 +6,8 @@ interface SpeakingStageProps {
   visible: boolean;
   coreState: CoreState;
   wakeEnabled: boolean;
-  liveMode: boolean;
+  conversationActive: boolean;
   voiceState: VoiceState;
-  followUpSecsLeft: number;
   micLevel: number;
   statusSubOverride?: string | null;
   hudTag: string;
@@ -19,7 +18,7 @@ interface SpeakingStageProps {
   appsUsed: AppUsageItem[];
   execMs?: number;
   ttsTier: TtsTier;
-  onInterrupt: () => void;
+  onEndConversation: () => void;
 }
 
 const CORE_STATE_MAP: Record<CoreState, string> = {
@@ -34,9 +33,8 @@ export function SpeakingStage({
   visible,
   coreState,
   wakeEnabled,
-  liveMode,
+  conversationActive,
   voiceState,
-  followUpSecsLeft,
   micLevel,
   statusSubOverride,
   hudTag,
@@ -47,15 +45,15 @@ export function SpeakingStage({
   appsUsed,
   execMs,
   ttsTier,
-  onInterrupt,
+  onEndConversation,
 }: SpeakingStageProps) {
   if (!visible) return null;
 
-  const isListeningLive = liveMode && voiceState === 'LIVE_LISTEN';
-  const isFollowUp = !liveMode && voiceState === 'ACTIVE_LISTEN';
-  const canInterrupt = coreState === 'speaking' || (liveMode && voiceState === 'SPEAKING');
+  const isListeningActive =
+    conversationActive && (voiceState === 'CONVERSATION_ACTIVE' || coreState === 'listening');
+  const showEndPill = conversationActive || coreState === 'speaking' || voiceState === 'SPEAKING';
 
-  const dotClass = liveMode
+  const dotClass = conversationActive
     ? 'dot live-dot-badge'
     : coreState === 'listening'
       ? 'dot'
@@ -69,32 +67,26 @@ export function SpeakingStage({
     statusSubOverride ||
     (coreState === 'idle' && wakeEnabled ? 'NEURAL CORE • SAY "JARVIS"' : CORE_STATE_MAP[coreState]);
 
-  if (liveMode) {
+  if (conversationActive) {
     if (voiceState === 'SPEAKING' || coreState === 'speaking') {
-      label = 'J.A.R.V.I.S. LIVE • SPEAKING';
+      label = 'SPEAKING • SAY "END" OR TAP SPHERE';
     } else if (voiceState === 'PROCESSING' || coreState === 'thinking') {
-      label = 'J.A.R.V.I.S. LIVE • PROCESSING';
+      label = 'PROCESSING...';
     } else {
-      label = 'J.A.R.V.I.S. LIVE • LISTENING';
+      label = 'ACTIVE • SAY "END" TO STOP';
     }
-  } else if (isFollowUp && followUpSecsLeft > 0) {
-    label = statusSubOverride
-      ? `${statusSubOverride} (${followUpSecsLeft}s)`
-      : `LISTENING • FOLLOW-UP (${followUpSecsLeft}s)`;
   }
 
-  const showMicBars =
-    isListeningLive || voiceState === 'ACTIVE_LISTEN' || coreState === 'listening';
   const showReplyCard = Boolean(replyText && replyText.trim());
 
   return (
     <section className="speaking-stage" aria-label="Speaking HUD">
-      {/* Centered State Capsule below Sphere (Live, Follow-up countdown, Audio bars, Interrupt) */}
-      <div className={`liquid-glass core-state-pill${liveMode ? ' live-stage-pill' : ''}`}>
+      {/* Centered State Capsule below Sphere (Audio bars + instant End / Barge-In pill) */}
+      <div className={`liquid-glass core-state-pill${conversationActive ? ' live-stage-pill' : ''}`}>
         <span className={dotClass} />
         <span className="core-state-text">{label}</span>
 
-        {showMicBars && (
+        {isListeningActive && (
           <span className="mic-eq-bars" aria-hidden="true">
             {[0.45, 0.9, 1.0, 0.6].map((w, idx) => (
               <span
@@ -108,15 +100,15 @@ export function SpeakingStage({
           </span>
         )}
 
-        {canInterrupt ? (
+        {showEndPill ? (
           <button
             type="button"
             className="btn-pill interrupt-mini-btn"
-            onClick={onInterrupt}
-            title="Interrupt speaking and listen immediately (Space)"
+            onClick={onEndConversation}
+            title="Stop speaking & return to Standby (or say 'End')"
           >
-            <Hand size={11} />
-            <span>Interrupt</span>
+            <Square size={10} />
+            <span>End</span>
           </button>
         ) : (
           <span style={{ fontSize: 9.5, color: 'rgba(255,255,255,0.48)' }}>• {hudTag}</span>

@@ -1,36 +1,31 @@
 import { useRef, type ChangeEvent, type KeyboardEvent } from 'react';
-import { AudioLines, Camera, ImagePlus, Mic, Send } from 'lucide-react';
+import { Camera, ImagePlus, Mic, Send } from 'lucide-react';
 
 interface CommandDockProps {
   prompt: string;
   busy: boolean;
   recording: boolean;
-  liveMode: boolean;
   onPromptChange: (value: string) => void;
   onSend: () => void;
   onCameraVision: () => void;
   onUploadPhoto: (file: File) => void;
   onMicTap: () => void;
-  onToggleLive: () => void;
   fileInputTriggerRef?: { current: (() => void) | null };
 }
 
 /**
  * Zen Minimalist Floating Glass Command Capsule (Speaking & Texting):
  * Clean single-row bar: [ 🖼️ ] [ 📷 ] [ Ask J.A.R.V.I.S. ... ] [ 🎙️ ] [ ➤ ]
- * Zero permanent clutter chips; every feature activates via voice or Top-Right ✨ Features.
  */
 export function CommandDock({
   prompt,
   busy,
   recording,
-  liveMode,
   onPromptChange,
   onSend,
   onCameraVision,
   onUploadPhoto,
   onMicTap,
-  onToggleLive,
   fileInputTriggerRef,
 }: CommandDockProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -90,7 +85,7 @@ export function CommandDock({
           className="dock-btn"
           disabled={busy}
           onClick={onCameraVision}
-          title="Snap 1 Camera Frame (Vision Studio / Webcam / Phone)"
+          title="Snap 1 Camera Frame (Logitech Preferred / Webcam)"
           aria-label="Camera Snap"
         >
           <Camera size={17} />
@@ -108,19 +103,9 @@ export function CommandDock({
 
         <button
           type="button"
-          className={`dock-btn live-dock-btn${liveMode ? ' live-active' : ''}`}
-          onClick={onToggleLive}
-          title={liveMode ? 'End J.A.R.V.I.S. LIVE' : 'Start J.A.R.V.I.S. LIVE Continuous Conversation'}
-          aria-label="Toggle J.A.R.V.I.S. LIVE"
-        >
-          <AudioLines size={17} />
-        </button>
-
-        <button
-          type="button"
           className={`dock-btn${recording ? ' recording' : ''}`}
           onClick={onMicTap}
-          title={recording ? 'Stop Listening' : 'Tap to Speak'}
+          title={recording ? 'End Active Listening' : 'Tap to Speak'}
           aria-label="Speak Command"
         >
           <Mic size={17} />

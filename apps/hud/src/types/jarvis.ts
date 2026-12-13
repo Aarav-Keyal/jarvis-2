@@ -50,99 +50,14 @@ export type ForgePresetId =
   | 'wave_interference'
   | 'gravity_orbits';
 
-export type SemanticPoseId =
-  | 'NONE'
-  | 'OPEN_PALM'
-  | 'STOP_PALM'
-  | 'FLAT_PALM_UP'
-  | 'FLAT_PALM_DOWN'
-  | 'FIST'
-  | 'CUPPED_GRAB'
-  | 'PINCH'
-  | 'OK_SIGN'
-  | 'INDEX_POINT'
-  | 'PEACE'
-  | 'THREE_FINGERS'
-  | 'FOUR_FINGERS'
-  | 'THUMBS_UP'
-  | 'THUMBS_DOWN'
-  | 'THUMB_LEFT'
-  | 'THUMB_RIGHT'
-  | 'L_FRAME'
-  | 'ROCK_HORNS';
-
-export type HandGestureType =
-  | SemanticPoseId
-  | 'PUNCH_IMPULSE'
-  | 'PINCH_GRAB'
-  | 'PEACE_SIGN'
-  | 'TWO_HAND_EXPLODE'
-  | 'PALM_FLICK';
-
-export type PalmFacing = 'TOWARD_CAMERA' | 'AWAY' | 'UP' | 'DOWN' | 'SIDEWAYS';
-
-export type HandednessLabel = 'LEFT' | 'RIGHT' | 'BOTH';
-
-export type CompassDirection8 = 'N' | 'NE' | 'E' | 'SE' | 'S' | 'SW' | 'W' | 'NW' | 'CENTER';
-
-export type SingleTrajectoryPrimitive =
-  | 'IDLE'
-  | 'STATIC_HOLD'
-  | 'LONG_HOLD'
-  | 'MOVE_LEFT'
-  | 'MOVE_RIGHT'
-  | 'MOVE_UP'
-  | 'MOVE_DOWN'
-  | 'FLICK_LEFT'
-  | 'FLICK_RIGHT'
-  | 'FLICK_UP'
-  | 'FLICK_DOWN'
-  | 'PUSH_FORWARD'
-  | 'PULL_BACK'
-  | 'TWIST_CW'
-  | 'TWIST_CCW'
-  | 'CIRCLE_CW'
-  | 'CIRCLE_CCW'
-  | 'WAVE_SHAKE'
-  | 'FINGER_SNAP';
-
-export type DualTrajectoryPrimitive =
-  | 'NONE'
-  | 'TWO_HAND_SPREAD'
-  | 'TWO_HAND_SQUEEZE'
-  | 'TWO_HAND_STEER_CW'
-  | 'TWO_HAND_STEER_CCW'
-  | 'TWO_HAND_CLAP'
-  | 'TWO_HAND_FRAME'
-  | 'TWO_HAND_PUSH_BOTH'
-  | 'TWO_HAND_PULL_BOTH'
-  | 'TWO_HAND_LIFT'
-  | 'TWO_HAND_LOWER'
-  | 'TWO_HAND_TILT_LEFT'
-  | 'TWO_HAND_TILT_RIGHT';
-
-export type SpatialContext =
-  | 'VOICE_SPEECH'
-  | 'AIR_DRAW'
-  | 'HOLO_LAB'
-  | 'HOLOGRAM_FORGE'
-  | 'WIDGET_LAYOUT'
-  | 'MEDIA_MUSIC'
-  | 'GLOBE_CORE'
-  | 'DESKTOP_OPS';
-
-export type CameraCaptureMode = 'both' | 'front' | 'side';
-
-export interface CameraDeviceOption {
+export type CameraDeviceOption = {
   deviceId: string;
   label: string;
-  roleHint: 'front' | 'side' | 'unknown';
-}
+  preferred: boolean;
+};
 
 export interface CameraPrefs {
-  mode: CameraCaptureMode;
-  frontDeviceId: string;
-  sideDeviceId: string;
+  selectedDeviceId: string;
 }
 
 export type Mark4UiAction =
@@ -151,74 +66,11 @@ export type Mark4UiAction =
   | 'reassemble_hologram'
   | 'slice_hologram'
   | 'set_holo_shader'
-  | 'toggle_hand_tracking'
   | 'open_widget_forge'
   | 'start_diagnostics_sweep'
   | 'open_widget_ar_telemetry'
   | 'toggle_visor_hud'
-  | 'set_camera_mode'
-  | 'swap_cameras'
-  | 'start_live_mode'
-  | 'stop_live_mode';
-
-export interface HandLandmarkPoint {
-  x: number;
-  y: number;
-  z: number;
-}
-
-export interface FingerTelemetry {
-  thumb: boolean;
-  index: boolean;
-  middle: boolean;
-  ring: boolean;
-  pinky: boolean;
-}
-
-export interface FingerCurlRatios {
-  thumb: number;
-  index: number;
-  middle: number;
-  ring: number;
-  pinky: number;
-}
-
-export interface HandTelemetryFrame {
-  handsCount: number;
-  dualActive: boolean;
-  activeCameraRole: 'front' | 'side' | 'both' | 'none';
-  gesture: HandGestureType;
-  rawGesture: HandGestureType;
-  pose: SemanticPoseId;
-  fingerBitmask: number;
-  fingerBitmaskLabel: string;
-  fingerCurls: FingerCurlRatios;
-  rollAngle: number;
-  rollDeg: number;
-  rollDelta: number;
-  palmFacing: PalmFacing;
-  handedness: HandednessLabel;
-  depthEstimate: number;
-  trajectory: SingleTrajectoryPrimitive;
-  dualPrimitive: DualTrajectoryPrimitive;
-  compassDir: CompassDirection8;
-  velocityMag: number;
-  signature: string;
-  actionLabel: string;
-  punchImpulse: boolean;
-  holdDurationMs: number;
-  palmScale: number;
-  pinchRatio: number;
-  fingersExtended: FingerTelemetry;
-  handDelta: { dx: number; dy: number };
-  pinchDelta: { dx: number; dy: number };
-  depthDelta: number;
-  pointer: { x: number; y: number };
-  explodeValue: number | null;
-  airDrawPoint: { x: number; y: number } | null;
-  palmSwipeDir: -1 | 0 | 1;
-  hands: HandLandmarkPoint[][];
-}
+  | 'end_conversation';
 
 export interface SavedForgeApp {
   id: string;
@@ -251,11 +103,10 @@ export interface JarvisConfig {
 export interface VisualCapture {
   base64: string;
   mime: string;
-  source: 'camera' | 'screen' | 'dual_camera';
+  source: 'camera' | 'screen';
   width?: number;
   height?: number;
   capturedVia?: string;
-  camerasUsed?: Array<'front' | 'side'>;
 }
 
 export interface AppUsageItem {
@@ -276,6 +127,18 @@ export interface LocalActionPayload {
   owner_command?: string;
 }
 
+export interface FastCommandResponse {
+  ok: boolean;
+  matched: boolean;
+  dry_run?: boolean;
+  action_id?: string;
+  tool_name?: string;
+  parameters?: Record<string, unknown>;
+  reply?: string;
+  spoken_text?: string;
+  dispatch_ms?: number;
+}
+
 export interface JarvisAppRequest {
   text: string;
   source: 'jarvis_app';
@@ -284,7 +147,7 @@ export interface JarvisAppRequest {
   device_id: string;
   image_base64?: string;
   image_mime?: string;
-  image_source?: 'camera' | 'screen' | 'dual_camera';
+  image_source?: 'camera' | 'screen';
 }
 
 export interface JarvisAppResponse {

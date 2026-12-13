@@ -1,81 +1,11 @@
-import type { CameraCaptureMode, JarvisConfig, VisualCapture } from '../types/jarvis';
+import type { JarvisConfig, VisualCapture } from '../types/jarvis';
 import { cameraManager } from './cameraManager';
 import { captureLaptopCamera, captureLaptopScreen } from './laptopAgentClient';
 import { fetchVisionRelayLatestFrame, triggerVisionStudioRemote } from './visionRelayClient';
 
-function drawCoverPanel(
-  ctx: CanvasRenderingContext2D,
-  source: HTMLVideoElement | HTMLImageElement,
-  dx: number,
-  dy: number,
-  dw: number,
-  dh: number,
-  bannerText: string
-): void {
-  const sw =
-    source instanceof HTMLVideoElement ? source.videoWidth || 640 : source.naturalWidth || 640;
-  const sh =
-    source instanceof HTMLVideoElement ? source.videoHeight || 480 : source.naturalHeight || 480;
-  const srcAspect = sw / Math.max(1, sh);
-  const dstAspect = dw / Math.max(1, dh);
-
-  let sx = 0;
-  let sy = 0;
-  let cropW = sw;
-  let cropH = sh;
-  if (srcAspect > dstAspect) {
-    cropW = Math.round(sh * dstAspect);
-    sx = Math.round((sw - cropW) * 0.5);
-  } else {
-    cropH = Math.round(sw / dstAspect);
-    sy = Math.round((sh - cropH) * 0.5);
-  }
-
-  ctx.drawImage(source, sx, sy, cropW, cropH, dx, dy, dw, dh);
-
-  ctx.fillStyle = 'rgba(4, 9, 20, 0.78)';
-  ctx.fillRect(dx, dy, dw, 28);
-  ctx.font = '700 12px Inter, system-ui, sans-serif';
-  ctx.fillStyle = '#38e8ff';
-  ctx.fillText(bannerText, dx + 12, dy + 19);
-}
-
-/**
- * Stitches front + side video/image frames into a clean 1280x480 dual_camera JPEG.
- */
-export function stitchStereoFrames(
-  frontSource: HTMLVideoElement | HTMLImageElement,
-  sideSource: HTMLVideoElement | HTMLImageElement,
-  capturedVia = 'Dual Stereo (Front + Side Logitech)'
-): VisualCapture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 1280;
-  canvas.height = 480;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) throw new Error('Could not initialize dual-camera canvas.');
-
-  drawCoverPanel(ctx, frontSource, 0, 0, 640, 480, 'FRONT VIEW');
-  drawCoverPanel(ctx, sideSource, 640, 0, 640, 480, 'SIDE VIEW · LOGITECH');
-
-  ctx.fillStyle = '#38e8ff';
-  ctx.fillRect(639, 0, 2, 480);
-
-  const dataUrl = canvas.toDataURL('image/jpeg', 0.84);
-  return {
-    base64: dataUrl.split(',')[1] || '',
-    mime: 'image/jpeg',
-    source: 'dual_camera',
-    width: 1280,
-    height: 480,
-    capturedVia,
-    camerasUsed: ['front', 'side'],
-  };
-}
-
 export function captureSingleVideoFrame(
   video: HTMLVideoElement,
-  capturedVia = 'Device Camera',
-  roleUsed: 'front' | 'side' = 'front'
+  capturedVia = 'Device Camera'
 ): VisualCapture {
   const vw = video.videoWidth || 960;
   const vh = video.videoHeight || 720;
@@ -97,117 +27,54 @@ export function captureSingleVideoFrame(
     width: canvas.width,
     height: canvas.height,
     capturedVia,
-    camerasUsed: [roleUsed],
   };
 }
 
-async function openTempVideo(stream: MediaStream): Promise<HTMLVideoElement> {
-  const video = document.createElement('video');
-  video.srcObject = stream;
-  video.muted = true;
-  video.playsInline = true;
-  await video.play();
-  await new Promise((r) => setTimeout(r, 340));
-  return video;
-}
-
 /**
- * Synchronized Dual-Angle Stereo Capture (Front Integrated + Side Logitech):
- * 1) Reuses live open Front & Side <video> streams if Hand Tracking / Webcam is active
- * 2) Otherwise opens temporary device stream(s), stitches 1280x480 dual_camera JPEG, and stops tracks
- * 3) Falls back cleanly to Python Laptop Agent GET /api/camera?mode=both or Vision Studio 8010
+ * Clean 3-Tier Single-Camera Capture (Logitech Preferred, Zero Dual-Cam Locks):
+ * 1) Active Webcam/AR widget video stream or selected single browser camera
+ * 2) Windows Laptop Agent port 8000 /api/camera
+ * 3) Vision Studio port 8010 /api/latest-frame
  */
-export async function captureDualCameraFrame(
+export async function captureCameraFrame(
   cfg: JarvisConfig,
-  laptopOnline: boolean,
-  modeOverride?: CameraCaptureMode
+  laptopOnline: boolean
 ): Promise<VisualCapture> {
-  const prefs = cameraManager.getPrefs();
-  const mode = modeOverride ?? prefs.mode;
-
-  const liveFront = cameraManager.getLiveVideo('front');
-  const liveSide = cameraManager.getLiveVideo('side');
-
-  if (mode === 'both' && liveFront && liveSide) {
-    return stitchStereoFrames(liveFront, liveSide, 'Dual Stereo (Live Hand Optics)');
+  const existing = cameraManager.getLiveVideo();
+  if (existing) {
+    return captureSingleVideoFrame(existing, 'Live Camera');
   }
 
   if (typeof navigator.mediaDevices?.getUserMedia === 'function') {
-    const { frontId, sideId, hasDual } = await cameraManager.resolveRoleIds();
-
-    if (mode === 'both' && (hasDual || (liveFront && sideId))) {
-      let tempFront: MediaStream | null = null;
-      let tempSide: MediaStream | null = null;
-      try {
-        const fVid =
-          liveFront ||
-          ((tempFront = await cameraManager.openRoleStream('front', 640, 480))
-            ? await openTempVideo(tempFront)
-            : null);
-        const sVid =
-          liveSide ||
-          ((tempSide = await cameraManager.openRoleStream('side', 640, 480))
-            ? await openTempVideo(tempSide)
-            : null);
-
-        if (fVid && sVid) {
-          return stitchStereoFrames(fVid, sVid);
-        }
-        if (fVid) return captureSingleVideoFrame(fVid, 'Front Camera', 'front');
-        if (sVid) return captureSingleVideoFrame(sVid, 'Side Logitech Camera', 'side');
-      } catch {
-        // Fall through cleanly to single-camera or Python backend
-      } finally {
-        tempFront?.getTracks().forEach((t) => t.stop());
-        tempSide?.getTracks().forEach((t) => t.stop());
+    let tempStream: MediaStream | null = null;
+    try {
+      const opened = await cameraManager.openSelectedStream(960, 720);
+      tempStream = opened.stream;
+      if (tempStream) {
+        const video = document.createElement('video');
+        video.srcObject = tempStream;
+        video.muted = true;
+        video.playsInline = true;
+        await video.play();
+        await new Promise((r) => setTimeout(r, 320));
+        return captureSingleVideoFrame(video, opened.label || 'Device Camera');
       }
-    }
-
-    // Single camera mode ("front" | "side" | single device fallback)
-    const targetRole: 'front' | 'side' =
-      mode === 'side' && (liveSide || sideId) ? 'side' : 'front';
-    const existing = cameraManager.getLiveVideo(targetRole);
-    if (existing) {
-      return captureSingleVideoFrame(
-        existing,
-        targetRole === 'side' ? 'Side Logitech Camera' : 'Front Camera',
-        targetRole
-      );
-    }
-
-    if (frontId || sideId) {
-      let tempStream: MediaStream | null = null;
-      try {
-        tempStream = await cameraManager.openRoleStream(targetRole, 960, 720);
-        if (tempStream) {
-          const v = await openTempVideo(tempStream);
-          return captureSingleVideoFrame(
-            v,
-            targetRole === 'side' ? 'Side Logitech Camera' : 'Front Camera',
-            targetRole
-          );
-        }
-      } catch {
-        // Fall through to Laptop Agent / Vision Studio
-      } finally {
-        tempStream?.getTracks().forEach((t) => t.stop());
-      }
+    } catch {
+      // Fall through cleanly to Python backend / Vision Studio
+    } finally {
+      tempStream?.getTracks().forEach((t) => t.stop());
     }
   }
 
-  // Fallback Tier 2: Python Laptop Agent Dual/Single Camera
   if (laptopOnline && cfg.localAgent) {
     try {
-      const localCam = await captureLaptopCamera(cfg, mode);
+      const localCam = await captureLaptopCamera(cfg);
       if (localCam) {
         return {
           base64: localCam.base64,
           mime: localCam.mime,
-          source: localCam.imageSource,
-          capturedVia:
-            localCam.imageSource === 'dual_camera'
-              ? 'Laptop Agent Dual Stereo (8000)'
-              : 'Laptop Agent (8000)',
+          source: 'camera',
+          capturedVia: 'Laptop Agent (8000)',
         };
       }
     } catch {
@@ -215,7 +82,6 @@ export async function captureDualCameraFrame(
     }
   }
 
-  // Fallback Tier 3: Vision Studio 8010
   if (cfg.visionRelay) {
     const relayFrame = await fetchVisionRelayLatestFrame(cfg);
     if (relayFrame) {
@@ -223,21 +89,13 @@ export async function captureDualCameraFrame(
       return {
         base64: relayFrame.base64,
         mime: relayFrame.mime,
-        source: relayFrame.source,
+        source: 'camera',
         capturedVia: 'Vision Studio (8010)',
       };
     }
   }
 
   throw new Error('Camera unavailable on this device. Tap the Photo button to upload an image.');
-}
-
-export async function captureCameraFrame(
-  cfg: JarvisConfig,
-  laptopOnline: boolean,
-  modeOverride?: CameraCaptureMode
-): Promise<VisualCapture> {
-  return captureDualCameraFrame(cfg, laptopOnline, modeOverride);
 }
 
 /**

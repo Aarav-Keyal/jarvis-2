@@ -1,6 +1,6 @@
-# J.A.R.V.I.S. 2.0 (Mark IV — Stark Lab Edition) — Cross-Platform AI Operating System Suite
+# J.A.R.V.I.S. 2.0 (Mark V — Instant Fast-Trigger Edition) — Cross-Platform AI Operating System Suite
 
-> **10-Layer Cinema 3D Holographic Sphere** + **Mid-Air MediaPipe Hand Tracking** + **Badassium 3D CAD Lab** + **Hologram Forge Physics/AI Studio** + **Iron Man 1–3 Diagnostics, AR & Mark 42 Visor** + **15 Holographic Widgets** across **Windows 11 Desktop**, **Worldwide iPadOS PWA**, and **Native Installable Android APK**.
+> **10-Layer Cinema 3D Holographic Sphere** + **Sub-Second Python Fast-Trigger (Spotify / PW / Apps / Media)** + **Continuous `"Jarvis"` → `"End"` Voice Loop** + **Logitech-First Single-Camera Vision** + **Badassium 3D CAD Lab** + **Hologram Forge Physics/AI Studio** + **15 Holographic Widgets** across **Windows 11 Desktop**, **Worldwide iPadOS PWA**, and **Native Installable Android APK**.
 
 ---
 
@@ -9,7 +9,7 @@
 ```text
 JARVIS_2.0_MASTER/
 ├── apps/hud/                 # React 19 + TypeScript + Vite + Three.js GLSL + Tailwind v4 + Capacitor 6 Android
-├── services/laptop_agent/    # Modular FastAPI Windows 11 OS Engine (port 8000): spotify_engine, pw_engine, browser_engine, desktop_automation
+├── services/laptop_agent/    # Modular FastAPI Windows 11 OS Engine (port 8000): fast_trigger_engine, spotify_engine, pw_engine, browser_engine, desktop_automation
 ├── launchers/                # 1-Click Windows 11 Launcher, Cloudflare Tunnel & Local APK Builder
 └── .github/workflows/        # Automated GitHub Pages PWA deploy + GitHub Actions Android APK builder
 ```
@@ -22,7 +22,7 @@ JARVIS_2.0_MASTER/
   - Automatic 2D Canvas Fibonacci fallback if WebGL is unavailable.
 - **Zero-Clutter Zen Viewport & `✨ Features` Matrix**: Clean open-sky holographic screen by default with whisper-thin Liquid Glass Top Bar & bottom capsule. Click **`✨ Features`** (or say *"open features"*) to browse, search, and 1-click activate 30+ capabilities and natural voice phrases.
 - **12 Draggable Holographic Widgets (`apps/hud/src/widgets/`)**: Scientific Calculator, Live Optics Webcam (guaranteed hardware LED-off close), Focus Sprint Timer, Millisecond Stopwatch, Spotify Media Deck (with live `/api/now-playing`), Laptop Vitals Gauges, Scratchpad (syncs to Cloud Vault), STEM Unit & Base Converter, Searchable 118-Element Periodic Table, Interactive 2D Math Grapher, Apple Pencil/Mouse Holographic Whiteboard (`Ask J.A.R.V.I.S.`), and IST Clock & Countdown Radar.
-- **99.9% Self-Healing Wake Word + Zero-Latency Local Fast-Path**: 2s watchdog heartbeat with exponential backoff recovery, clean `try/finally` TTS mic pause/resume handoff, fuzzy phonetic `"Jarvis"` matching, 8s command window, live mic telemetry dot, and instant local fast-path routing.
+- **Continuous `"Jarvis"` → `"End"` Voice Loop + Sub-Second Python Fast-Trigger (`<30ms`)**: Say `"Jarvis"` once to talk continuously turn-by-turn with zero wakeup repetition (and say `"End"` anytime to return silently to Wake Standby). On Windows 11 (`127.0.0.1:8000`), `fast_trigger_engine.py` executes Spotify playlists/songs, Physics Wallah portals, YouTube autoplay, apps, and volume immediately in parallel threads—bypassing cloud latency completely.
 - **Modular Windows 11 Automation Suite (`services/laptop_agent/`)**: Dedicated `spotify_engine.py`, `pw_engine.py`, `browser_engine.py`, and `desktop_automation.py` modules powering Spotify playlist/song playback, Physics Wallah section navigation, Chrome/YouTube autoplay, Win32 window management, and Vision Studio (`port 8010`) bridging.
 - **6 Persona Modes**: `Auto`, `Executive`, `Math Olympiad` (KaTeX math rendering), `Exam Hack`, `Architect`, and `Deep Focus`.
 - **Tri-Tier Voice Engine**: Local ElevenLabs key-rotation pool (`:8000/api/tts`) → Cloud n8n TTS (`/jarvis-tts`) → British System Speech (`en-GB`).

@@ -86,7 +86,7 @@ def launch_and_focus_spotify() -> Optional[Dict[str, Any]]:
     win = find_spotify_window()
     if win:
         focus_hwnd(win["hwnd"])
-        time.sleep(0.25)
+        time.sleep(0.12)
         return win
 
     spotify_exe = os.path.expandvars(r"%APPDATA%\Spotify\Spotify.exe")
@@ -105,12 +105,12 @@ def launch_and_focus_spotify() -> Optional[Dict[str, Any]]:
                 open_url_reliably("https://open.spotify.com")
                 return None
 
-    for _ in range(18):
-        time.sleep(0.3)
+    for _ in range(25):
+        time.sleep(0.2)
         win = find_spotify_window()
         if win:
             focus_hwnd(win["hwnd"])
-            time.sleep(0.4)
+            time.sleep(0.22)
             return win
     return None
 
@@ -129,33 +129,43 @@ def _normalize_spotify_uri(raw: str) -> Optional[str]:
     return None
 
 
+def open_spotify_only() -> str:
+    """Open or focus Spotify desktop immediately without altering playback queue."""
+    win = find_spotify_window()
+    if win:
+        focus_hwnd(win["hwnd"])
+        return "Focused Spotify on your laptop, Sir."
+    win = launch_and_focus_spotify()
+    return "Opened Spotify on your laptop, Sir." if win else "Opened Spotify Web Player, Sir."
+
+
 def _search_and_autoplay_in_spotify(query: str) -> str:
     win = launch_and_focus_spotify()
     if not win:
         return f"Opened Spotify Web Player for '{query}', Sir."
 
     focus_hwnd(win["hwnd"])
-    time.sleep(0.25)
+    time.sleep(0.15)
 
     if pyautogui is not None:
         # Spotify Quick Search palette (Ctrl+K) reliably jumps to & plays top playlists/tracks
         press_safe_hotkey("ctrl+k")
-        time.sleep(0.35)
+        time.sleep(0.24)
         press_safe_hotkey("ctrl+a")
-        time.sleep(0.05)
+        time.sleep(0.04)
         type_text_safely(query)
-        time.sleep(0.85)
+        time.sleep(0.55)
         pyautogui.press("enter")
-        time.sleep(1.0)
-        # If navigating into a playlist page didn't auto-start audio, press Space/Enter or Play VK
+        time.sleep(0.55)
+        # If navigating into a playlist page didn't auto-start audio, press Enter or Play VK
         state = get_now_playing()
         if not state["playing"]:
             pyautogui.press("enter")
-            time.sleep(0.5)
+            time.sleep(0.35)
             state = get_now_playing()
             if not state["playing"]:
                 send_vk(0xB3, 1)
-                time.sleep(0.35)
+                time.sleep(0.22)
                 state = get_now_playing()
 
         if state["playing"] and state["title"]:
@@ -198,6 +208,9 @@ def handle_spotify_control(params: Dict[str, Any]) -> str:
                     send_vk(0xB3, 1)
             return f"Started your playlist '{playlist_name}' on Spotify, Sir."
         return _search_and_autoplay_in_spotify(playlist_name)
+
+    if act in ("open", "launch", "focus") and not query:
+        return open_spotify_only()
 
     if act in ("play_song", "play_track", "search_play", "search") or (act == "play" and query):
         if not query:

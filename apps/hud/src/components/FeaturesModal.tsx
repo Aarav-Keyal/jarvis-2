@@ -19,7 +19,6 @@ import {
   Flame,
   GraduationCap,
   Hammer,
-  Hand,
   ImagePlus,
   Layers,
   LineChart,
@@ -63,11 +62,8 @@ export interface FeatureAction {
     | 'scan_screen'
     | 'upload_photo'
     | 'toggle_wake'
-    | 'live'
     | 'close_widgets'
     | 'open_drawer'
-    | 'hand_tracking'
-    | 'air_draw'
     | 'diagnostics'
     | 'visor_hud';
   widgetId?: WidgetId;
@@ -89,67 +85,39 @@ interface FeatureCardSpec {
 }
 
 const FEATURE_CATALOG: FeatureCardSpec[] = [
-  // MARK IV — IRON MAN STARK LAB & MARK IV.2 LIVE SYSTEMS
+  // MARK V FAST ENGINE & STARK LAB SYSTEMS
   {
-    id: 'm4_live',
+    id: 'm5_voice',
     category: 'mark4',
-    categoryLabel: 'Mark IV.2 LIVE',
-    title: 'J.A.R.V.I.S. LIVE Continuous Voice',
-    description: 'Hands-free Gemini-Live workshop conversation with 1-tap/Spacebar barge-in & 24-turn memory.',
-    examples: ['Go live', 'Start live mode', 'Stop live'],
-    icon: Radio,
-    action: { type: 'live' },
-  },
-  {
-    id: 'm4_spatial_6dof',
-    category: 'mark4',
-    categoryLabel: 'Mark IV.3 6-DOF Engine',
-    title: 'Natural 6-DOF Spatial Gestures (1,500+ Compositional Engine)',
+    categoryLabel: 'Mark V Voice Flow',
+    title: 'Continuous "Jarvis" → "End" Voice Loop',
     description:
-      'Common-sense Iron Man physics: Grab/Move, Twist Wrist Roll, Push/Pull Zoom, Lift/Lower Palm, Horizontal Flick, Spread/Squeeze, Clap Reset, L-Frame Stereo Shot, Stop Palm & Snap.',
-    examples: ['Enable stealth hand rotation', 'Twisting wrist rolls 3D core', 'Clap or Stop Palm'],
-    icon: Hand,
-    action: { type: 'hand_tracking' },
+      'Say "Jarvis" once to talk continuously turn-after-turn with zero buttons or wake repetition. Say "End" anytime to return silently to standby.',
+    examples: ['Jarvis', 'Jarvis open spotify', 'End'],
+    icon: Ear,
+    action: { type: 'toggle_wake' },
   },
   {
-    id: 'm4_gestures',
+    id: 'm5_fast',
     category: 'mark4',
-    categoryLabel: 'Mark IV.2 Gesture AI',
-    title: '3D Hand Gestures (Punch / Paper / Good)',
-    description: 'Tilt & scale-invariant Fist Punch Shockwave, Open-Palm Orbit, OK/Good Confirm & Thumbs-Up.',
-    examples: ['Open-Palm Orbit', 'Fist Punch Shockwave', 'OK / Good Confirm'],
-    icon: Sparkles,
-    action: { type: 'hand_tracking' },
+    categoryLabel: 'Mark V <30ms Engine',
+    title: 'Instant Python Fast-Trigger (Spotify / PW / PC)',
+    description:
+      'Bypasses cloud LLM latency on localhost:8000 for instant Spotify playlists/songs, Physics Wallah portals, YouTube autoplay, apps & volume.',
+    examples: ['Open Spotify', 'Play my playlist', 'Open PW', 'Volume up'],
+    icon: Zap,
+    action: { type: 'command', command: 'open pw' },
   },
   {
-    id: 'm4_hands',
+    id: 'm5_cam',
     category: 'mark4',
-    categoryLabel: 'Mark IV.1 Stealth',
-    title: 'Stealth Mid-Air 3D Globe Hand Control',
-    description: 'Invisible dual-cam MediaPipe tracking (no hand on screen) with silky 3D inertia spin & Z-zoom.',
-    examples: ['Enable stealth hand rotation', 'Turn on hand tracking', 'Stop hand tracking'],
-    icon: Hand,
-    action: { type: 'hand_tracking' },
-  },
-  {
-    id: 'm4_dualcam',
-    category: 'mark4',
-    categoryLabel: 'Mark IV.1 Stereo',
-    title: 'Dual-Camera Stereo Vision (Front + Logitech)',
-    description: 'Stitches Built-in Front + Side Logitech feeds for 2-angle Gemini Vision analysis & hand handoff.',
-    examples: ['Analyze from both cameras', 'Switch to Logitech camera', 'Swap front and side camera'],
+    categoryLabel: 'Single-Cam Optics',
+    title: 'Logitech-First Smart Camera Vision',
+    description:
+      'Automatically prioritizes your Logitech C270 / external webcam (falling back to built-in) with zero dual-stream hardware conflicts.',
+    examples: ['Look at my camera', 'Solve this math sheet on camera', 'Open webcam widget'],
     icon: Camera,
     action: { type: 'camera_vision' },
-  },
-  {
-    id: 'm4_airdraw',
-    category: 'mark4',
-    categoryLabel: 'Mark IV Optics',
-    title: 'Holographic Air-Draw & AI Solver',
-    description: 'Point index finger to write equations in mid-air, Peace sign lifts pen, then Solve!',
-    examples: ['Air draw mode', 'Start air draw', 'Solve this'],
-    icon: PenTool,
-    action: { type: 'air_draw' },
   },
   {
     id: 'm4_hololab',
@@ -574,7 +542,7 @@ const FEATURE_CATALOG: FeatureCardSpec[] = [
 
 const CATEGORY_TABS: Array<{ id: FeatureCategory; label: string }> = [
   { id: 'all', label: 'All' },
-  { id: 'mark4', label: '⚡ Iron Man Mark IV Lab (NEW)' },
+  { id: 'mark4', label: '⚡ Mark V Fast & Stark Lab' },
   { id: 'widgets', label: '🧩 Widgets (15)' },
   { id: 'spotify', label: '🎵 Spotify & Media' },
   { id: 'study', label: '📚 Study & Exam Hacks' },
@@ -618,7 +586,7 @@ export function FeaturesModal({
       className="modal-backdrop"
       role="dialog"
       aria-modal="true"
-      aria-label="J.A.R.V.I.S. Mark III Features Matrix"
+      aria-label="J.A.R.V.I.S. Mark V Features Matrix"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -630,7 +598,7 @@ export function FeaturesModal({
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
               <Sparkles size={17} style={{ color: 'var(--accent)' }} />
               <h2 className="modal-title" style={{ fontSize: 16 }}>
-                J.A.R.V.I.S. MARK IV — STARK LAB & NEURAL MATRIX
+                J.A.R.V.I.S. MARK V — FAST ENGINE & STARK LAB
               </h2>
             </div>
             <p className="modal-sub" style={{ marginTop: 3 }}>

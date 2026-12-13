@@ -52,7 +52,6 @@ interface WidgetManagerProps {
   activeTheme: ThemeId;
   laptopOnline: boolean;
   visionOnline: boolean;
-  handTrackingActive: boolean;
   vitalsData: LaptopVitalsResponse | null;
   milestones: MilestoneItem[];
   timer: FocusTimerState;
@@ -67,7 +66,6 @@ interface WidgetManagerProps {
   onSaveScratchpadToVault: (content: string) => Promise<void>;
   onAskVisionImage: (prompt: string, capture: VisualCapture) => void;
   onOpenVisionStudio: () => void;
-  onToggleHandTracking: () => void;
   onExplodeSynced: (value: number) => void;
   onPromptForge: (prompt: string) => void;
   onScanArFrame: (capture: VisualCapture) => Promise<string[]>;
@@ -76,7 +74,7 @@ interface WidgetManagerProps {
 
 const WIDGET_META: Record<WidgetId, { title: string; width: number }> = {
   calculator: { title: 'CALCULATOR', width: 300 },
-  webcam: { title: 'DUAL OPTICS VIEWFINDER', width: 375 },
+  webcam: { title: 'OPTICS VIEWFINDER', width: 325 },
   timer: { title: 'FOCUS SPRINT', width: 290 },
   stopwatch: { title: 'STOPWATCH', width: 290 },
   music: { title: 'SPOTIFY DECK', width: 315 },
@@ -89,7 +87,7 @@ const WIDGET_META: Record<WidgetId, { title: string; width: number }> = {
   clock: { title: 'IST CLOCK & RADAR', width: 295 },
   holo_lab: { title: 'BADASSIUM 3D HOLO LAB', width: 580 },
   forge: { title: 'HOLOGRAM FORGE STUDIO', width: 520 },
-  ar_telemetry: { title: 'AR STEREO SCANNER', width: 410 },
+  ar_telemetry: { title: 'AR TELEMETRY SCANNER', width: 390 },
 };
 
 function renderIcon(id: WidgetId) {
@@ -175,7 +173,6 @@ export function WidgetManager({
   activeTheme,
   laptopOnline,
   visionOnline,
-  handTrackingActive,
   vitalsData,
   milestones,
   timer,
@@ -190,7 +187,6 @@ export function WidgetManager({
   onSaveScratchpadToVault,
   onAskVisionImage,
   onOpenVisionStudio,
-  onToggleHandTracking,
   onExplodeSynced,
   onPromptForge,
   onScanArFrame,
@@ -308,7 +304,6 @@ export function WidgetManager({
             {w.id === 'holo_lab' && (
               <HoloLabWidget
                 activeTheme={activeTheme}
-                handTrackingActive={handTrackingActive}
                 externalModel={w.payload?.model as HoloModelId | undefined}
                 externalShader={w.payload?.shader as HoloShaderMode | undefined}
                 externalExplode={
@@ -328,7 +323,6 @@ export function WidgetManager({
                 onToggleExpand={() =>
                   setExpandedMap((m) => ({ ...m, holo_lab: !m.holo_lab }))
                 }
-                onToggleHandTracking={onToggleHandTracking}
                 onExplodeChange={onExplodeSynced}
                 onAskAboutModel={(msgPrompt, cap) => onAskVisionImage(msgPrompt, cap)}
                 onToast={onToast}

@@ -5,7 +5,6 @@ import { DiagnosticsOverlay } from './components/DiagnosticsOverlay';
 import { FeaturesModal, type FeatureAction } from './components/FeaturesModal';
 import { FocusTimerOverlay, formatTimerDigits } from './components/FocusTimerOverlay';
 import { FollowupChips } from './components/FollowupChips';
-import { HandTrackingOverlay } from './components/HandTrackingOverlay';
 import { OnboardingGate } from './components/OnboardingGate';
 import { SettingsModal } from './components/SettingsModal';
 import { SpeakingStage } from './components/SpeakingStage';
@@ -19,13 +18,15 @@ import {
   saveStoredConfig,
   STORAGE_KEYS,
 } from './config/defaults';
-import { applyDocumentTheme, PERSONA_MAP, THEME_IDS } from './config/themes';
+import { applyDocumentTheme, PERSONA_MAP } from './config/themes';
 import { audioAnalyzer } from './core/audioAnalyzer';
 import { HolographicSphere } from './core/HolographicSphere';
-import { checkLaptopHealth, executeLaptopAction, fetchLaptopVitals } from './services/laptopAgentClient';
-import { cameraManager } from './services/cameraManager';
-import { routeSpatialGesture } from './services/gestureGrammarRouter';
-import { handTrackingEngine } from './services/handTrackingEngine';
+import {
+  checkLaptopHealth,
+  executeLaptopAction,
+  fetchLaptopVitals,
+  runFastLaptopCommand,
+} from './services/laptopAgentClient';
 import { matchLocalFastPath } from './services/localCommandRouter';
 import {
   clearSavedMessages,
@@ -42,7 +43,6 @@ import { proactiveCopilot } from './services/proactiveCopilot';
 import { speechController, type VoiceState } from './services/speechRecognition';
 import {
   captureCameraFrame,
-  captureDualCameraFrame,
   captureScreenFrame,
   compressImageFile,
 } from './services/visionCapture';
@@ -58,8 +58,6 @@ import type {
   DashboardResponse,
   DrawerTab,
   FocusTimerState,
-  HandTelemetryFrame,
-  HoloShaderMode,
   JarvisConfig,
   LaptopVitalsResponse,
   PersonaMode,
@@ -71,10 +69,10 @@ import type {
   WidgetId,
   WidgetState,
 } from './types/jarvis';
-import { getCornerSlotPosition, getSmartWidgetSlot, WidgetManager } from './widgets/WidgetManager';
+import { getSmartWidgetSlot, WidgetManager } from './widgets/WidgetManager';
 
 const INITIAL_WELCOME =
-  '**J.A.R.V.I.S. 2.0 (Mark IV — Stark Lab Edition)** online, Sir. All neural modules—**10-Layer 3D Core**, **Mid-Air Hand Tracking**, **Badassium 3D CAD Lab**, **Hologram Forge**, **Iron Man Diagnostics/AR/Visor**, and **15 Holographic Widgets**—are standing by.';
+  '**J.A.R.V.I.S. 2.0 (Mark V)** online, Sir. All neural modules—**10-Layer 3D Core**, **Sub-Second Python Fast Engine**, **Single-Cam Logitech Optics**, **Badassium 3D CAD Lab**, **Hologram Forge**, and **15 Holographic Widgets**—are standing by.';
 
 const WIDGET_DEFAULT_WIDTHS: Record<WidgetId, number> = {
   calculator: 300,
@@ -146,9 +144,8 @@ export function App() {
 
   const [busy, setBusy] = useState(false);
   const [wakeEnabled, setWakeEnabled] = useState(false);
-  const [liveMode, setLiveMode] = useState(false);
+  const [conversationActive, setConversationActive] = useState(false);
   const [voiceState, setVoiceState] = useState<VoiceState>('IDLE');
-  const [followUpSecsLeft, setFollowUpSecsLeft] = useState(0);
   const [recording, setRecording] = useState(false);
   const [micLevel, setMicLevel] = useState(0);
   const [micAlive, setMicAlive] = useState(false);
@@ -166,11 +163,6 @@ export function App() {
 
   const [widgets, setWidgets] = useState<WidgetState[]>([]);
   const [featuresOpen, setFeaturesOpen] = useState(false);
-  const [handTrackingActive, setHandTrackingActive] = useState(false);
-  const [handTrackingLoading, setHandTrackingLoading] = useState(false);
-  const [handDualActive, setHandDualActive] = useState(false);
-  const [airDrawMode, setAirDrawMode] = useState(false);
-  const [handTelemetry, setHandTelemetry] = useState<HandTelemetryFrame | null>(null);
   const [diagnosticsOpen, setDiagnosticsOpen] = useState(false);
   const [visorHudActive, setVisorHudActive] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -196,8 +188,8 @@ export function App() {
   themeRef.current = theme;
   const personaRef = useRef(persona);
   personaRef.current = persona;
-  const liveModeRef = useRef(liveMode);
-  liveModeRef.current = liveMode;
+  const conversationActiveRef = useRef(conversationActive);
+  conversationActiveRef.current = conversationActive;
   const voiceStateRef = useRef<VoiceState>(voiceState);
   voiceStateRef.current = voiceState;
   const laptopOnlineRef = useRef(laptopOnline);
@@ -208,43 +200,10 @@ export function App() {
   coreStateRef.current = coreState;
   const widgetsRef = useRef(widgets);
   widgetsRef.current = widgets;
-  const handTrackingActiveRef = useRef(handTrackingActive);
-  handTrackingActiveRef.current = handTrackingActive;
-  const airDrawModeRef = useRef(airDrawMode);
-  airDrawModeRef.current = airDrawMode;
 
   const widgetZRef = useRef(44);
   const replyDimTimerRef = useRef<number | null>(null);
   const fileInputTriggerRef = useRef<(() => void) | null>(null);
-  const captureAirDrawRef = useRef<(() => VisualCapture | null) | null>(null);
-  const toggleLiveModeRef = useRef<(force?: boolean) => Promise<void>>(async () => {});
-  const sendCommandRef = useRef<(rawText: string, visual?: VisualCapture | null) => Promise<void>>(
-    async () => {}
-  );
-  const closeAllWidgetsRef = useRef<() => void>(() => {});
-  const interruptRef = useRef<() => Promise<void>>(async () => {});
-  const gestureCooldownRef = useRef({
-    fistResetAt: 0,
-    okConfirmAt: 0,
-    thumbsUpAt: 0,
-    peaceAt: 0,
-    punchAt: 0,
-    sliceAt: 0,
-    shaderIdx: 0,
-    clapAt: 0,
-    stopAt: 0,
-    volumeAt: 0,
-    trackAt: 0,
-    holoCycleAt: 0,
-    snapAt: 0,
-    waveAt: 0,
-    frameCapAt: 0,
-    visorAt: 0,
-    slicerToggleAt: 0,
-    zenAt: 0,
-    throwAt: 0,
-    circleAt: 0,
-  });
 
   const presentVoiceReply = useCallback((text: string | null) => {
     if (replyDimTimerRef.current !== null) {
@@ -358,27 +317,33 @@ export function App() {
     });
   }, []);
 
-  const speakResponse = useCallback(async (text: string) => {
+  const speakResponse = useCallback(async (text: string, preferFastLocalTts = false) => {
     if (!text.trim() || !configRef.current.autoSpeak) {
-      setCoreState('idle');
+      setCoreState(speechController.isConversationActive() ? 'listening' : 'idle');
       speechController.setBusy(false);
       return;
     }
+    speechController.setSpeakingPaused(true);
     setCoreState('speaking');
     setCoreSubOverride(null);
-    const tier = await voiceEngine.speak(text, configRef.current, laptopOnlineRef.current, {
-      onStart: (usedTier) => {
-        setTtsTier(usedTier);
-      },
-      onEnd: () => {
-        if (coreStateRef.current === 'speaking') {
-          setCoreState('idle');
-        }
-      },
-    });
-    setTtsTier(tier);
-    if (coreStateRef.current === 'speaking') {
-      setCoreState('idle');
+    try {
+      const tier = await voiceEngine.speak(text, configRef.current, laptopOnlineRef.current, {
+        preferFastLocalTts,
+        onStart: (usedTier) => {
+          setTtsTier(usedTier);
+        },
+        onEnd: () => {
+          if (coreStateRef.current === 'speaking') {
+            setCoreState(speechController.isConversationActive() ? 'listening' : 'idle');
+          }
+        },
+      });
+      setTtsTier(tier);
+    } finally {
+      speechController.setSpeakingPaused(false);
+      if (coreStateRef.current === 'speaking') {
+        setCoreState(speechController.isConversationActive() ? 'listening' : 'idle');
+      }
     }
   }, []);
 
@@ -563,476 +528,6 @@ export function App() {
     [openWidget]
   );
 
-  const toggleHandTracking = useCallback(
-    async (forceEnabled?: boolean, forceAirDraw?: boolean) => {
-      const targetOn =
-        typeof forceEnabled === 'boolean' ? forceEnabled : !handTrackingActiveRef.current;
-
-      if (!targetOn) {
-        handTrackingEngine.stop();
-        setHandTrackingActive(false);
-        setHandTrackingLoading(false);
-        setHandDualActive(false);
-        setAirDrawMode(false);
-        setHandTelemetry(null);
-        pushToast('Hand Tracking OFF — cameras released');
-        return;
-      }
-
-      if (typeof forceAirDraw === 'boolean') {
-        setAirDrawMode(forceAirDraw);
-        handTrackingEngine.setAirDrawMode(forceAirDraw);
-      }
-
-      if (handTrackingEngine.isRunning()) {
-        if (forceAirDraw) {
-          pushToast('Air-Draw gesture mode ready', 'ok');
-        }
-        return;
-      }
-
-      const ok = await handTrackingEngine.start({
-        onStatus: (loading, active, err, dualActive) => {
-          setHandTrackingLoading(loading);
-          setHandTrackingActive(active);
-          setHandDualActive(Boolean(dualActive));
-          if (err) pushToast(err, 'err');
-        },
-        onFrame: (frame) => {
-          const openActive = widgetsRef.current.filter((w) => w.open && !w.minimized);
-          const holoOpen = openActive.some((w) => w.id === 'holo_lab');
-          const forgeOpen = openActive.some((w) => w.id === 'forge');
-          const musicOpen = openActive.some((w) => w.id === 'music');
-          const holoWidget = openActive.find((w) => w.id === 'holo_lab');
-
-          const route = routeSpatialGesture(
-            {
-              handsCount: frame.handsCount,
-              handedness: frame.handedness,
-              pose: frame.pose,
-              fingerBitmask: frame.fingerBitmask,
-              palmFacing: frame.palmFacing,
-              trajectory: frame.trajectory,
-              dualPrimitive: frame.dualPrimitive,
-              compassDir: frame.compassDir,
-              holdDurationMs: frame.holdDurationMs,
-              punchImpulse: frame.punchImpulse,
-              dx: frame.handDelta.dx,
-              dy: frame.handDelta.dy,
-              dzDepth: frame.depthDelta,
-              rollDelta: frame.rollDelta,
-              steerRollDelta: frame.rollDelta,
-              liftDelta: -frame.handDelta.dy,
-              explodeValue: frame.explodeValue,
-              pointerY: frame.pointer.y,
-            },
-            {
-              isSpeaking:
-                coreStateRef.current === 'speaking' || voiceStateRef.current === 'SPEAKING',
-              airDrawMode: airDrawModeRef.current,
-              holoLabOpen: holoOpen,
-              holoSlicerOn: Boolean(holoWidget?.payload?.sliceEnabled),
-              forgeOpen,
-              musicOpen,
-              hasOpenWidget: openActive.length > 0,
-              laptopOnline: laptopOnlineRef.current,
-            }
-          );
-
-          setHandTelemetry({
-            ...frame,
-            signature: route.signature,
-            actionLabel: route.actionLabel,
-          });
-
-          const nowMs = performance.now();
-          const cd = gestureCooldownRef.current;
-
-          switch (route.discreteAction) {
-            case 'PUNCH_SHOCKWAVE':
-              if (nowMs - cd.punchAt > 750) {
-                cd.punchAt = nowMs;
-                audioAnalyzer.playChime(320, 0.16, 0.1);
-                setShockwaveKey((k) => k + 1);
-                window.dispatchEvent(new CustomEvent('jarvis:sphere-punch'));
-                pushToast('💥 Punch Impulse — Kinetic Shockwave!', 'ok');
-              }
-              return;
-
-            case 'CLAP_RESET':
-              if (nowMs - cd.clapAt > 900) {
-                cd.clapAt = nowMs;
-                audioAnalyzer.playChime(880, 0.11, 0.08);
-                setShockwaveKey((k) => k + 1);
-                window.dispatchEvent(new CustomEvent('jarvis:sphere-reset'));
-                if (holoOpen) {
-                  updateHoloPayload({ explode: 0 });
-                }
-                pushToast('👏 Clap Reset — Centered & Reassembled', 'ok');
-              }
-              return;
-
-            case 'SNAP_PULSE':
-              if (nowMs - cd.snapAt > 800) {
-                cd.snapAt = nowMs;
-                audioAnalyzer.playChime(1120, 0.08, 0.08);
-                setShockwaveKey((k) => k + 1);
-                window.dispatchEvent(
-                  new CustomEvent('jarvis:sphere-pulse', { detail: { intensity: 0.9 } })
-                );
-                if (laptopOnlineRef.current && configRef.current.localAgent) {
-                  void executeLaptopAction(configRef.current, {
-                    tool_name: 'laptop_spotify_control',
-                    parameters: { action: 'play_pause' },
-                  }).catch(() => {});
-                  pushToast('🫰 Finger Snap — Play/Pause Toggled', 'ok');
-                } else {
-                  pushToast('🫰 Finger Snap — Stark Pulse', 'ok');
-                }
-              }
-              return;
-
-            case 'STOP_SPEAKING_OR_MEDIA':
-              if (nowMs - cd.stopAt > 950) {
-                cd.stopAt = nowMs;
-                if (coreStateRef.current === 'speaking' || voiceStateRef.current === 'SPEAKING') {
-                  if (liveModeRef.current || speechController.isWakeEnabled()) {
-                    void interruptRef.current();
-                  } else {
-                    voiceEngine.stop();
-                    setCoreState('idle');
-                  }
-                  pushToast('✋ Stop Palm — Speech Halted', 'ok');
-                } else if (laptopOnlineRef.current && configRef.current.localAgent) {
-                  void executeLaptopAction(configRef.current, {
-                    tool_name: 'laptop_spotify_control',
-                    parameters: { action: 'pause' },
-                  }).catch(() => {});
-                  pushToast('✋ Stop Palm — Playback Paused');
-                } else {
-                  window.dispatchEvent(new CustomEvent('jarvis:sphere-brake'));
-                  pushToast('✋ Stop Palm — Hold');
-                }
-              }
-              return;
-
-            case 'VOLUME_UP':
-            case 'VOLUME_DOWN':
-              if (nowMs - cd.volumeAt > 400) {
-                cd.volumeAt = nowMs;
-                const up = route.discreteAction === 'VOLUME_UP';
-                if (laptopOnlineRef.current && configRef.current.localAgent) {
-                  void executeLaptopAction(configRef.current, {
-                    tool_name: 'laptop_system_control',
-                    parameters: { action: up ? 'volume_up' : 'volume_down' },
-                  }).catch(() => {});
-                  pushToast(up ? '🔊 Palm Lift — Volume Up' : '🔉 Palm Lower — Volume Down');
-                }
-              }
-              return;
-
-            case 'SLICE_DELTA':
-              if (holoOpen && Math.abs(route.analog.sliceDelta) > 0.002 && nowMs - cd.sliceAt > 55) {
-                cd.sliceAt = nowMs;
-                window.dispatchEvent(
-                  new CustomEvent('jarvis:holo-transform', {
-                    detail: { sliceDelta: route.analog.sliceDelta },
-                  })
-                );
-              }
-              return;
-
-            case 'SLICE_POINTER':
-              if (
-                holoOpen &&
-                route.analog.pointerSliceY !== null &&
-                nowMs - cd.sliceAt > 75
-              ) {
-                cd.sliceAt = nowMs;
-                updateHoloPayload({ sliceEnabled: true, sliceHeight: route.analog.pointerSliceY });
-              }
-              return;
-
-            case 'TOGGLE_SLICER':
-              if (nowMs - cd.slicerToggleAt > 1200) {
-                cd.slicerToggleAt = nowMs;
-                audioAnalyzer.playChime(960, 0.08, 0.07);
-                if (!holoOpen) {
-                  openWidget('holo_lab', { model: 'arc_reactor', sliceEnabled: true });
-                  pushToast('🤟 Opening Holo Lab Laser Slicer', 'ok');
-                } else {
-                  const nextSlice = !Boolean(holoWidget?.payload?.sliceEnabled);
-                  updateHoloPayload({ sliceEnabled: nextSlice });
-                  pushToast(nextSlice ? '🤟 Laser Slicer ON' : '🤟 Laser Slicer OFF');
-                }
-              }
-              return;
-
-            case 'SPOTIFY_PLAY_PAUSE':
-              if (nowMs - cd.thumbsUpAt > 1500) {
-                cd.thumbsUpAt = nowMs;
-                audioAnalyzer.playChime(880, 0.09, 0.07);
-                setShockwaveKey((k) => k + 1);
-                if (laptopOnlineRef.current && configRef.current.localAgent) {
-                  void executeLaptopAction(configRef.current, {
-                    tool_name: 'laptop_spotify_control',
-                    parameters: { action: 'play_pause' },
-                  }).catch(() => {});
-                  pushToast('👍 Play/Pause Toggled', 'ok');
-                } else {
-                  pushToast('👍 Acknowledged', 'ok');
-                }
-              }
-              return;
-
-            case 'SPOTIFY_NEXT':
-            case 'SPOTIFY_PREV':
-              if (nowMs - cd.trackAt > 1100) {
-                cd.trackAt = nowMs;
-                const isNext = route.discreteAction === 'SPOTIFY_NEXT';
-                audioAnalyzer.playChime(isNext ? 980 : 760, 0.08, 0.06);
-                if (laptopOnlineRef.current && configRef.current.localAgent) {
-                  void executeLaptopAction(configRef.current, {
-                    tool_name: 'laptop_spotify_control',
-                    parameters: { action: isNext ? 'next' : 'previous' },
-                  }).catch(() => {});
-                  pushToast(isNext ? '👉 Next Track' : '👈 Previous Track', 'ok');
-                }
-              }
-              return;
-
-            case 'HOLO_NEXT':
-            case 'HOLO_PREV':
-              if (nowMs - cd.holoCycleAt > 750) {
-                cd.holoCycleAt = nowMs;
-                audioAnalyzer.playChime(940, 0.08, 0.06);
-                window.dispatchEvent(
-                  new CustomEvent(
-                    route.discreteAction === 'HOLO_NEXT'
-                      ? 'jarvis:holo-cycle'
-                      : 'jarvis:holo-cycle-prev'
-                  )
-                );
-              }
-              return;
-
-            case 'CYCLE_SHADER_OR_THEME':
-              if (nowMs - cd.peaceAt > 1500) {
-                cd.peaceAt = nowMs;
-                audioAnalyzer.playChime(920, 0.08, 0.06);
-                if (holoOpen) {
-                  const shaders: HoloShaderMode[] = ['hologram', 'wireframe', 'xray', 'thermal'];
-                  cd.shaderIdx = (cd.shaderIdx + 1) % shaders.length;
-                  const nextShader = shaders[cd.shaderIdx]!;
-                  updateHoloPayload({ shader: nextShader });
-                  pushToast(`✌ Optics Shader: ${nextShader.toUpperCase()}`);
-                } else {
-                  const idx = THEME_IDS.indexOf(themeRef.current);
-                  const nextTheme = THEME_IDS[(idx + 1) % THEME_IDS.length]!;
-                  selectThemeManual(nextTheme, true);
-                }
-              }
-              return;
-
-            case 'CIRCLE_SPIN_BOOST':
-              if (holoOpen) {
-                if (nowMs - cd.holoCycleAt > 900) {
-                  cd.holoCycleAt = nowMs;
-                  window.dispatchEvent(new CustomEvent('jarvis:holo-cycle'));
-                  pushToast('🌀 Gyro Circle — Next Holo Model');
-                }
-              } else if (nowMs - cd.circleAt > 750) {
-                cd.circleAt = nowMs;
-                const dir = route.analog.circleBoostDir || 1;
-                audioAnalyzer.playChime(860, 0.09, 0.06);
-                window.dispatchEvent(
-                  new CustomEvent('jarvis:sphere-spin', {
-                    detail: { dx: dir * 0.25, dy: 0, dRoll: dir * 0.16 },
-                  })
-                );
-                pushToast(dir > 0 ? '🌀 Gyro Spin CW Boost' : '🌀 Gyro Spin CCW Boost');
-              }
-              return;
-
-            case 'OK_CONFIRM':
-            case 'THUMBS_CONFIRM':
-              if (nowMs - cd.okConfirmAt > 1500) {
-                cd.okConfirmAt = nowMs;
-                audioAnalyzer.playChime(1040, 0.1, 0.08);
-                setShockwaveKey((k) => k + 1);
-                pushToast('✓ GOOD / CONFIRMED', 'ok');
-              }
-              break;
-
-            case 'TOGGLE_VISOR':
-              if (nowMs - cd.visorAt > 1300) {
-                cd.visorAt = nowMs;
-                audioAnalyzer.playChime(990, 0.09, 0.07);
-                setVisorHudActive((v) => !v);
-                pushToast('🤘 Mark 42 Visor HUD Toggled', 'ok');
-              }
-              return;
-
-            case 'WAVE_TOGGLE_LIVE':
-              if (nowMs - cd.waveAt > 1800) {
-                cd.waveAt = nowMs;
-                pushToast('👋 Wave — Toggling J.A.R.V.I.S. LIVE', 'ok');
-                void toggleLiveModeRef.current();
-              }
-              return;
-
-            case 'CAPTURE_DUAL_FRAME':
-              if (nowMs - cd.frameCapAt > 2500) {
-                cd.frameCapAt = nowMs;
-                audioAnalyzer.playChime(1160, 0.1, 0.08);
-                pushToast('📷 Frame Gesture — Snapping Dual Stereo Vision!', 'ok');
-                void captureDualCameraFrame(
-                  configRef.current,
-                  laptopOnlineRef.current,
-                  'both'
-                )
-                  .then((cap) =>
-                    sendCommandRef.current(
-                      'owner Aarav, inspect what I framed in this synchronized Front + Side Logitech stereo view.',
-                      cap
-                    )
-                  )
-                  .catch((err) => {
-                    pushToast(err instanceof Error ? err.message : 'Frame capture failed', 'err');
-                  });
-              }
-              return;
-
-            case 'ZEN_CLEAR_WIDGETS':
-              if (nowMs - cd.zenAt > 1400) {
-                cd.zenAt = nowMs;
-                closeAllWidgetsRef.current();
-                pushToast('👐 Zen Clear — All Widgets Retracted', 'ok');
-              }
-              return;
-
-            case 'SUMMON_FEATURES':
-              if (nowMs - cd.zenAt > 1400) {
-                cd.zenAt = nowMs;
-                setFeaturesOpen(true);
-                pushToast('🤲 Features Matrix Summoned', 'ok');
-              }
-              return;
-
-            case 'MINIMIZE_TOPMOST': {
-              const topmost = [...openActive].sort((a, b) => b.zIndex - a.zIndex)[0];
-              if (topmost) toggleMinimizeWidget(topmost.id);
-              return;
-            }
-
-            case 'THROW_WIDGET_CORNER': {
-              if (nowMs - cd.throwAt > 750 && route.targetCorner) {
-                cd.throwAt = nowMs;
-                const topmost = [...openActive].sort((a, b) => b.zIndex - a.zIndex)[0];
-                if (topmost) {
-                  const pos = getCornerSlotPosition(
-                    route.targetCorner,
-                    WIDGET_DEFAULT_WIDTHS[topmost.id]
-                  );
-                  moveWidget(topmost.id, pos.x, pos.y);
-                  pushToast(`🧭 Docked widget → ${route.targetCorner}`);
-                }
-              }
-              return;
-            }
-
-            case 'BRAKE_GLOBE':
-              window.dispatchEvent(new CustomEvent('jarvis:sphere-brake'));
-              return;
-
-            case 'REASSEMBLE_RESET':
-              window.dispatchEvent(new CustomEvent('jarvis:sphere-brake'));
-              if (nowMs - cd.fistResetAt > 1100) {
-                cd.fistResetAt = nowMs;
-                audioAnalyzer.playChime(740, 0.1, 0.06);
-                setShockwaveKey((k) => k + 1);
-                window.dispatchEvent(new CustomEvent('jarvis:sphere-reset'));
-                if (holoOpen) {
-                  updateHoloPayload({ explode: 0 });
-                }
-                pushToast('✊ Fist Lock — Reassembled & Upright');
-              }
-              return;
-
-            case 'AIR_DRAW_INK':
-              return;
-
-            default:
-              break;
-          }
-
-          // Continuous 6-DOF Analog Spatial Manipulation
-          const a = route.analog;
-          if (a.explodeValue !== null) {
-            if (holoOpen) {
-              setWidgets((prev) =>
-                prev.map((w) =>
-                  w.id === 'holo_lab' ? { ...w, payload: { ...w.payload, explode: a.explodeValue } } : w
-                )
-              );
-            } else {
-              window.dispatchEvent(
-                new CustomEvent('jarvis:sphere-spin', {
-                  detail: { dx: 0, dy: 0, ringExpand: a.explodeValue, dRoll: a.dRoll },
-                })
-              );
-            }
-          }
-
-          if (
-            Math.abs(a.dx) > 0 ||
-            Math.abs(a.dy) > 0 ||
-            Math.abs(a.dzDepth) > 0.015 ||
-            Math.abs(a.dRoll) > 0
-          ) {
-            if (holoOpen) {
-              window.dispatchEvent(
-                new CustomEvent('jarvis:holo-transform', {
-                  detail: { dx: a.dx, dy: a.dy, dRoll: a.dRoll },
-                })
-              );
-            } else {
-              window.dispatchEvent(
-                new CustomEvent('jarvis:sphere-spin', {
-                  detail: {
-                    dx: a.dx,
-                    dy: a.dy,
-                    depthDelta: a.dzDepth,
-                    dRoll: a.dRoll,
-                  },
-                })
-              );
-            }
-          }
-        },
-      });
-
-      if (ok) {
-        setShockwaveKey((k) => k + 1);
-        pushToast(
-          forceAirDraw
-            ? 'Stealth Hand Control + Air-Draw Active!'
-            : handTrackingEngine.hasDualStreams()
-              ? 'Stealth Dual-Cam 6-DOF Spatial Engine Active!'
-              : 'Stealth 6-DOF Spatial Engine Active!',
-          'ok'
-        );
-      }
-    },
-    [moveWidget, openWidget, pushToast, selectThemeManual, toggleMinimizeWidget, updateHoloPayload]
-  );
-
-  useEffect(() => {
-    return () => {
-      handTrackingEngine.stop();
-    };
-  }, []);
-
   const closeAllWidgets = useCallback(() => {
     setWidgets([]);
     setFeaturesOpen(false);
@@ -1044,7 +539,6 @@ export function App() {
     setVoiceTranscript('');
     setShockwaveKey((k) => k + 1);
   }, [presentVoiceReply]);
-  closeAllWidgetsRef.current = closeAllWidgets;
 
   const handleUiAction = useCallback(
     (
@@ -1066,12 +560,10 @@ export function App() {
 
       if (action === 'explode_hologram') {
         const explode = typeof payload?.explode === 'number' ? payload.explode : 1.0;
-        handTrackingEngine.syncExternalExplode(explode);
         updateHoloPayload({ ...payload, explode });
         return;
       }
       if (action === 'reassemble_hologram') {
-        handTrackingEngine.syncExternalExplode(0);
         updateHoloPayload({ ...payload, explode: 0 });
         return;
       }
@@ -1087,13 +579,6 @@ export function App() {
         updateHoloPayload({ ...payload, shader: payload?.shader || 'xray' });
         return;
       }
-      if (action === 'toggle_hand_tracking') {
-        void toggleHandTracking(
-          typeof payload?.enabled === 'boolean' ? payload.enabled : undefined,
-          typeof payload?.airDraw === 'boolean' ? payload.airDraw : undefined
-        );
-        return;
-      }
       if (action === 'start_diagnostics_sweep') {
         setDiagnosticsOpen(true);
         return;
@@ -1104,29 +589,13 @@ export function App() {
         );
         return;
       }
-      if (action === 'set_camera_mode') {
-        const m = payload?.mode;
-        if (m === 'both' || m === 'front' || m === 'side') {
-          cameraManager.setCaptureMode(m);
-          pushToast(`Optics Mode: ${m.toUpperCase()}`);
-        }
-        return;
-      }
-      if (action === 'swap_cameras') {
-        cameraManager.swapFrontAndSide();
-        pushToast('Swapped Front / Side Camera roles', 'ok');
-        return;
-      }
-      if (action === 'start_live_mode') {
-        void toggleLiveModeRef.current(true);
-        return;
-      }
-      if (action === 'stop_live_mode') {
-        setLiveMode(false);
-        liveModeRef.current = false;
-        if (speechController.isLiveMode()) {
-          void speechController.setLiveEnabled(false, speechCallbacks.current);
-        }
+      if (action === 'end_conversation') {
+        voiceEngine.stop();
+        speechController.setSpeakingPaused(false);
+        void speechController.endConversationToStandby(speechCallbacks.current);
+        setConversationActive(false);
+        setCoreSubOverride(null);
+        setCoreState('idle');
         return;
       }
 
@@ -1160,7 +629,6 @@ export function App() {
       openWidget,
       selectPersona,
       startFocusTimer,
-      toggleHandTracking,
       updateHoloPayload,
     ]
   );
@@ -1183,49 +651,15 @@ export function App() {
 
       const cfg = configRef.current;
 
-      // Capture Air-Draw sketch automatically if user says "solve this / inspect my drawing"
-      if (
-        !visual &&
-        handTrackingActiveRef.current &&
-        airDrawModeRef.current &&
-        /\b(?:solve|inspect|analyze|read|explain)\s+(?:this|that|it|my\s+(?:drawing|sketch|air\s*draw|equation))\b/i.test(
-          cmd
-        )
-      ) {
-        const airCap = captureAirDrawRef.current?.();
-        if (airCap) {
-          await sendCommand(
-            `owner Aarav, inspect and solve this mid-air holographic Air-Draw sketch: ${cmd}`,
-            airCap
-          );
-          return;
-        }
-      }
-
-      // Fast-path zero-latency local routing for widgets, Mark IV labs, timers, personas, themes & quick media controls
+      // STEP 1 (< 5ms): Instant local HUD triggers (widgets, timers, personas, themes, End conversation)
       if (!visual) {
         const fast = matchLocalFastPath(cmd, laptopOnlineRef.current);
         if (fast.handled) {
-          if (fast.captureDualStereoPrompt) {
-            if (!cfg.token) {
-              setSettingsOpen(true);
-              pushToast('Enter your Access Token once to inspect cameras', 'warn');
-              return;
-            }
-            pushToast('Snapping Dual-Camera Stereo frame...');
-            try {
-              const frame = await captureDualCameraFrame(
-                cfg,
-                laptopOnlineRef.current,
-                'both'
-              );
-              await sendCommand(fast.captureDualStereoPrompt, frame);
-            } catch (err) {
-              pushToast(
-                err instanceof Error ? err.message : 'Dual-camera capture failed',
-                'err'
-              );
-            }
+          if (fast.mark4Action?.action === 'end_conversation') {
+            handleUiAction('end_conversation');
+            setVoiceTranscript('Standing by · Say "Jarvis"');
+            pushToast('Conversation ended · Wake Standby active');
+            speechController.setBusy(false);
             return;
           }
 
@@ -1268,11 +702,11 @@ export function App() {
                 const res = await executeLaptopAction(cfg, fast.localAction);
                 if (res.output) finalReply = res.output;
               } catch {
-                finalReply = 'Could not reach Laptop Agent for media control, Sir.';
+                finalReply = 'Could not reach Laptop Agent for control, Sir.';
               }
             } else {
               finalReply =
-                'Laptop Agent is not connected here, Sir. Link your laptop URL in Settings for media control.';
+                'Laptop Agent is not connected here, Sir. Link your laptop URL in Settings for local control.';
             }
           }
 
@@ -1291,16 +725,62 @@ export function App() {
             setFollowups([]);
           }
 
-          if (uiModeRef.current === 'speaking' || liveModeRef.current) {
-            await speakResponse(finalReply);
+          if (uiModeRef.current === 'speaking' || conversationActiveRef.current) {
+            await speakResponse(finalReply, true);
           } else {
             speechController.setBusy(false);
           }
           return;
         }
+
+        // STEP 2 (< 30ms): Sub-second Python Fast-Trigger on localhost (skips n8n cloud completely!)
+        if (laptopOnlineRef.current && cfg.localAgent) {
+          speechController.setBusy(true);
+          const pyFast = await runFastLaptopCommand(cfg, cmd);
+          if (pyFast && pyFast.matched) {
+            voiceEngine.stop();
+            setShockwaveKey((k) => k + 1);
+            setVoiceTranscript(`You: "${cmd}"`);
+            appendMessage({
+              role: 'user',
+              text: cmd,
+              persona: personaRef.current,
+            });
+            setHudTag('LAPTOP OPS');
+
+            const finalReply = pyFast.reply || 'Done, Sir.';
+            const finalSpoken = pyFast.spoken_text || finalReply;
+            const execMs = Math.max(1, Math.round(pyFast.dispatch_ms || 12));
+
+            appendMessage({
+              role: 'jarvis',
+              text: finalReply,
+              persona: personaRef.current,
+              apps: pyFast.tool_name ? [{ name: pyFast.tool_name, status: 'ok' }] : [],
+              execMs,
+              hudTag: 'LAPTOP OPS',
+            });
+
+            presentVoiceReply(finalSpoken);
+            setVoiceFileUrl(undefined);
+            setVoiceApps(
+              pyFast.tool_name ? [{ name: pyFast.tool_name, status: 'ok' }] : []
+            );
+            setVoiceExecMs(execMs);
+            setFollowups([]);
+
+            if (uiModeRef.current === 'speaking' || conversationActiveRef.current) {
+              await speakResponse(finalSpoken, true);
+            } else {
+              speechController.setBusy(false);
+            }
+            return;
+          }
+        }
       }
 
       if (!cfg.token) {
+        speechController.setBusy(false);
         setSettingsOpen(true);
         pushToast('Enter your Access Token once to link J.A.R.V.I.S. 2.0', 'warn');
         return;
@@ -1310,6 +790,7 @@ export function App() {
       setBusy(true);
       speechController.setBusy(true);
       voiceEngine.stop();
+      audioAnalyzer.playChime(540, 0.055, 0.04);
       setCoreState('thinking');
       setCoreSubOverride(null);
       setShockwaveKey((k) => k + 1);
@@ -1338,7 +819,7 @@ export function App() {
         const data = await sendJarvisCommand(cfg, {
           text: cmd,
           source: 'jarvis_app',
-          ui_mode: liveModeRef.current ? 'live' : uiModeRef.current,
+          ui_mode: conversationActiveRef.current ? 'live' : uiModeRef.current,
           persona_mode: personaRef.current,
           device_id: deviceId,
           ...(visual
@@ -1450,7 +931,7 @@ export function App() {
           void triggerVisionStudioRemote(cfg, 'show_reply', { reply: finalSpoken });
         }
 
-        if (uiModeRef.current === 'speaking' || liveModeRef.current) {
+        if (uiModeRef.current === 'speaking' || conversationActiveRef.current) {
           await speakResponse(finalSpoken);
         } else {
           setCoreState('idle');
@@ -1476,8 +957,8 @@ export function App() {
           queuedOffline: queued,
         });
         presentVoiceReply(errMsg);
-        if (liveModeRef.current) {
-          await speakResponse(errMsg);
+        if (conversationActiveRef.current) {
+          await speakResponse(errMsg, true);
         }
       } finally {
         setBusy(false);
@@ -1499,7 +980,6 @@ export function App() {
       startFocusTimer,
     ]
   );
-  sendCommandRef.current = sendCommand;
 
   useEffect(() => {
     void pingSystems();
@@ -1529,16 +1009,14 @@ export function App() {
   }, [pingSystems, refreshVitals, pushToast, sendCommand]);
 
   const speechCallbacks = useRef({
-    onStateChange: (nextState: VoiceState, secsLeft: number) => {
+    onStateChange: (nextState: VoiceState, isConvActive: boolean) => {
       setVoiceState(nextState);
-      setFollowUpSecsLeft(secsLeft);
-      setRecording(nextState === 'ACTIVE_LISTEN' || nextState === 'LIVE_LISTEN');
+      setConversationActive(isConvActive);
+      setRecording(nextState === 'CONVERSATION_ACTIVE');
 
-      if (nextState === 'LIVE_LISTEN' || nextState === 'ACTIVE_LISTEN') {
+      if (nextState === 'CONVERSATION_ACTIVE') {
         setCoreState('listening');
-        if (nextState !== 'ACTIVE_LISTEN') {
-          setCoreSubOverride(null);
-        }
+        setCoreSubOverride(isConvActive ? 'ACTIVE · SAY "END" TO STOP' : null);
       } else if (nextState === 'PROCESSING') {
         setCoreState('thinking');
         setCoreSubOverride(null);
@@ -1556,7 +1034,8 @@ export function App() {
       setVoiceTranscript(heard ? `Hearing: "${heard}"` : '');
     },
     onWakePhrase: async (_remainderCommand: string) => {},
-    onCommand: (_command: string, _source: 'live' | 'voice') => {},
+    onCommand: (_command: string, _conversationActive: boolean) => {},
+    onEndConversation: () => {},
     onError: (_msg: string) => {},
     onMicHealth: (level: number, alive: boolean) => {
       setMicLevel(level);
@@ -1566,19 +1045,28 @@ export function App() {
 
   speechCallbacks.current.onWakePhrase = async (remainderCommand: string) => {
     voiceEngine.stop();
+    speechController.setSpeakingPaused(false);
     setShockwaveKey((k) => k + 1);
     audioAnalyzer.playChime(780, 0.11, 0.08);
     if (remainderCommand.length >= 2) {
       await sendCommand(remainderCommand);
     } else {
-      // Bare "Jarvis": DO NOT call n8n or speak "Yes Sir"! Chime + 10s ACTIVE_LISTEN window
       setCoreState('listening');
-      setCoreSubOverride('LISTENING FOR COMMAND...');
-      setVoiceTranscript("Heard 'Jarvis' — listening...");
+      setCoreSubOverride('ACTIVE · SAY "END" TO STOP');
+      setVoiceTranscript("Heard 'Jarvis' — listening continuously...");
     }
   };
-  speechCallbacks.current.onCommand = (command: string, _source: 'live' | 'voice') => {
+  speechCallbacks.current.onCommand = (command: string) => {
     void sendCommand(command);
+  };
+  speechCallbacks.current.onEndConversation = () => {
+    voiceEngine.stop();
+    speechController.setSpeakingPaused(false);
+    setConversationActive(false);
+    setCoreSubOverride(null);
+    setCoreState('idle');
+    setVoiceTranscript('Standing by · Say "Jarvis"');
+    pushToast('Conversation ended · Wake Standby active');
   };
   speechCallbacks.current.onError = (msg: string) => {
     pushToast(msg, 'err');
@@ -1590,6 +1078,7 @@ export function App() {
 
   const handleInterruptAndListen = useCallback(async () => {
     voiceEngine.stop();
+    speechController.setSpeakingPaused(false);
     audioAnalyzer.ensureContext();
     audioAnalyzer.playChime(820, 0.08, 0.07);
     setShockwaveKey((k) => k + 1);
@@ -1597,38 +1086,16 @@ export function App() {
     setCoreSubOverride('LISTENING...');
     await speechController.interruptAndListen(speechCallbacks.current);
   }, []);
-  interruptRef.current = handleInterruptAndListen;
 
-  const handleToggleLive = useCallback(
-    async (force?: boolean) => {
-      audioAnalyzer.ensureContext();
-      const target = typeof force === 'boolean' ? force : !liveModeRef.current;
-      if (target) {
-        if (liveModeRef.current && speechController.isLiveMode()) return;
-        selectUiMode('speaking');
-        voiceEngine.stop();
-        const started = await speechController.setLiveEnabled(true, speechCallbacks.current);
-        setLiveMode(started);
-        liveModeRef.current = started;
-        if (started) {
-          audioAnalyzer.playChime(740, 0.09, 0.08);
-          window.setTimeout(() => audioAnalyzer.playChime(980, 0.12, 0.07), 90);
-          setShockwaveKey((k) => k + 1);
-          pushToast('J.A.R.V.I.S. LIVE — Continuous Conversation Online', 'ok');
-        }
-      } else {
-        voiceEngine.stop();
-        await speechController.setLiveEnabled(false, speechCallbacks.current);
-        setLiveMode(false);
-        liveModeRef.current = false;
-        setCoreSubOverride(null);
-        setCoreState('idle');
-        pushToast(wakeEnabled ? 'Live Mode Ended — Wake Standby' : 'Live Mode Ended');
-      }
-    },
-    [pushToast, selectUiMode, wakeEnabled]
-  );
-  toggleLiveModeRef.current = handleToggleLive;
+  const handleEndConversation = useCallback(async () => {
+    voiceEngine.stop();
+    speechController.setSpeakingPaused(false);
+    await speechController.endConversationToStandby(speechCallbacks.current);
+    setConversationActive(false);
+    setCoreSubOverride(null);
+    setCoreState('idle');
+    pushToast('Returned to Wake Standby — say "Jarvis" anytime');
+  }, [pushToast]);
 
   // Spacebar Barge-In / Interrupt while J.A.R.V.I.S. is speaking
   useEffect(() => {
@@ -1641,7 +1108,7 @@ export function App() {
       }
       if (
         (coreStateRef.current === 'speaking' || voiceStateRef.current === 'SPEAKING') &&
-        (liveModeRef.current || speechController.isWakeEnabled())
+        (conversationActiveRef.current || speechController.isWakeEnabled())
       ) {
         e.preventDefault();
         void handleInterruptAndListen();
@@ -1653,10 +1120,11 @@ export function App() {
 
   const handleMicTap = useCallback(async () => {
     if (coreStateRef.current === 'speaking') {
-      if (liveModeRef.current || speechController.isWakeEnabled()) {
+      if (conversationActiveRef.current || speechController.isWakeEnabled()) {
         await handleInterruptAndListen();
       } else {
         voiceEngine.stop();
+        speechController.setSpeakingPaused(false);
         setCoreState('idle');
       }
       return;
@@ -1680,6 +1148,8 @@ export function App() {
     } else {
       await speechController.setWakeEnabled(false, speechCallbacks.current);
       setWakeEnabled(false);
+      setConversationActive(false);
+      setVoiceState('IDLE');
       setMicLevel(0);
       setMicAlive(false);
       setCoreState('idle');
@@ -1691,9 +1161,8 @@ export function App() {
   const handleCameraVision = useCallback(async () => {
     if (busyRef.current) return;
     try {
-      const mode = cameraManager.getPrefs().mode;
-      pushToast(mode === 'both' ? 'Snapping Dual-Camera Stereo frame...' : 'Snapping 1 camera frame...');
-      const frame = await captureCameraFrame(configRef.current, laptopOnlineRef.current, mode);
+      pushToast('Snapping single camera frame (Logitech preferred)...');
+      const frame = await captureCameraFrame(configRef.current, laptopOnlineRef.current);
       const userText =
         prompt.trim() ||
         'owner Aarav, inspect what you see in my camera. If it is a math problem, solve it clearly step by step.';
@@ -1787,21 +1256,12 @@ export function App() {
         case 'toggle_wake':
           void handleToggleWake();
           break;
-        case 'live':
-          void handleToggleLive();
-          break;
         case 'close_widgets':
           closeAllWidgets();
           pushToast('Zen Mode — all floating widgets closed');
           break;
         case 'open_drawer':
           handleOpenDrawer();
-          break;
-        case 'hand_tracking':
-          void toggleHandTracking();
-          break;
-        case 'air_draw':
-          void toggleHandTracking(true, true);
           break;
         case 'diagnostics':
           setDiagnosticsOpen(true);
@@ -1816,7 +1276,6 @@ export function App() {
       handleCameraVision,
       handleOpenDrawer,
       handleScanScreen,
-      handleToggleLive,
       handleToggleWake,
       openWidget,
       pushToast,
@@ -1826,7 +1285,6 @@ export function App() {
       startFocusTimer,
       timer.remaining,
       timer.running,
-      toggleHandTracking,
     ]
   );
 
@@ -1868,29 +1326,6 @@ export function App() {
         cloudOnline={cloudOnline}
         persona={persona}
         theme={theme}
-        handPointerX={handTelemetry ? handTelemetry.pointer.x : null}
-      />
-
-      <HandTrackingOverlay
-        active={handTrackingActive}
-        loading={handTrackingLoading}
-        dualActive={handDualActive}
-        airDrawMode={airDrawMode}
-        telemetry={handTelemetry}
-        captureFnRef={captureAirDrawRef}
-        onToggleAirDraw={() => {
-          const next = !airDrawMode;
-          setAirDrawMode(next);
-          handTrackingEngine.setAirDrawMode(next);
-          pushToast(next ? 'Air-Draw Active — point index finger' : 'Air-Draw Paused');
-        }}
-        onSolveAirDraw={(cap) => {
-          void sendCommand(
-            'owner Aarav, solve or explain what I drew in mid-air holographic ink.',
-            cap
-          );
-        }}
-        onStopTracking={() => void toggleHandTracking(false)}
       />
 
       {visorHudActive && (
@@ -1915,7 +1350,7 @@ export function App() {
           activeTheme={theme}
           uiMode={uiMode}
           wakeEnabled={wakeEnabled}
-          liveMode={liveMode}
+          conversationActive={conversationActive}
           voiceState={voiceState}
           micLevel={micLevel}
           micAlive={micAlive}
@@ -1925,7 +1360,6 @@ export function App() {
           onSelectTheme={(t) => selectThemeManual(t, true)}
           onSelectUiMode={selectUiMode}
           onToggleWake={() => void handleToggleWake()}
-          onToggleLive={() => void handleToggleLive()}
           onOpenFeatures={() => setFeaturesOpen(true)}
           onToggleTimer={() => {
             if (timerWidgetOpen) {
@@ -1946,9 +1380,8 @@ export function App() {
             visible={uiMode === 'speaking'}
             coreState={coreState}
             wakeEnabled={wakeEnabled}
-            liveMode={liveMode}
+            conversationActive={conversationActive}
             voiceState={voiceState}
-            followUpSecsLeft={followUpSecsLeft}
             micLevel={micLevel}
             statusSubOverride={coreSubOverride}
             hudTag={hudTag}
@@ -1959,7 +1392,7 @@ export function App() {
             appsUsed={voiceApps}
             execMs={voiceExecMs}
             ttsTier={ttsTier}
-            onInterrupt={() => void handleInterruptAndListen()}
+            onEndConversation={() => void handleEndConversation()}
           />
 
           <TextingStage
@@ -1993,7 +1426,6 @@ export function App() {
           prompt={prompt}
           busy={busy}
           recording={recording}
-          liveMode={liveMode}
           onPromptChange={setPrompt}
           onSend={() => {
             const text = prompt.trim();
@@ -2004,7 +1436,6 @@ export function App() {
           onCameraVision={() => void handleCameraVision()}
           onUploadPhoto={(file) => void handleUploadPhoto(file)}
           onMicTap={() => void handleMicTap()}
-          onToggleLive={() => void handleToggleLive()}
           fileInputTriggerRef={fileInputTriggerRef}
         />
 
@@ -2015,7 +1446,6 @@ export function App() {
           activeTheme={theme}
           laptopOnline={laptopOnline}
           visionOnline={visionOnline}
-          handTrackingActive={handTrackingActive}
           vitalsData={vitalsData}
           milestones={dashData?.milestones || []}
           timer={timer}
@@ -2066,9 +1496,7 @@ export function App() {
               pushToast('Laptop Agent offline — start Start_JARVIS_2.0_Complete.bat', 'warn');
             }
           }}
-          onToggleHandTracking={() => void toggleHandTracking()}
           onExplodeSynced={(val) => {
-            handTrackingEngine.syncExternalExplode(val);
             setWidgets((prev) =>
               prev.map((w) =>
                 w.id === 'holo_lab' ? { ...w, payload: { ...w.payload, explode: val } } : w

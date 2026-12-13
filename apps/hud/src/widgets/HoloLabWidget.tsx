@@ -3,7 +3,6 @@ import {
   Camera,
   Expand,
   FileUp,
-  Hand,
   Layers,
   Minimize2,
   Scissors,
@@ -24,7 +23,6 @@ import type {
 
 interface HoloLabWidgetProps {
   activeTheme: ThemeId;
-  handTrackingActive: boolean;
   externalModel?: HoloModelId;
   externalShader?: HoloShaderMode;
   externalExplode?: number;
@@ -32,7 +30,6 @@ interface HoloLabWidgetProps {
   externalSliceHeight?: number;
   expanded: boolean;
   onToggleExpand: () => void;
-  onToggleHandTracking: () => void;
   onExplodeChange: (value: number) => void;
   onAskAboutModel: (prompt: string, capture: VisualCapture) => void;
   onToast: (msg: string, tone?: 'info' | 'ok' | 'warn' | 'err') => void;
@@ -47,7 +44,6 @@ const SHADERS: Array<{ id: HoloShaderMode; label: string }> = [
 
 export function HoloLabWidget({
   activeTheme,
-  handTrackingActive,
   externalModel,
   externalShader,
   externalExplode,
@@ -55,7 +51,6 @@ export function HoloLabWidget({
   externalSliceHeight,
   expanded,
   onToggleExpand,
-  onToggleHandTracking,
   onExplodeChange,
   onAskAboutModel,
   onToast,
@@ -96,35 +91,6 @@ export function HoloLabWidget({
       onToast('WebGL unavailable for 3D Hologram Lab', 'err');
     }
 
-    const handleRotate = (e: Event) => {
-      const d = (e as CustomEvent<{ dx: number; dy: number; dRoll?: number }>).detail;
-      if (d) eng?.applyHandTransform(d.dx, d.dy, d.dRoll ?? 0, 0, 0);
-    };
-    const handleTransform = (e: Event) => {
-      const d = (
-        e as CustomEvent<{
-          dx?: number;
-          dy?: number;
-          dRoll?: number;
-          explodeDelta?: number;
-          sliceDelta?: number;
-        }>
-      ).detail;
-      if (d && eng) {
-        const res = eng.applyHandTransform(
-          d.dx ?? 0,
-          d.dy ?? 0,
-          d.dRoll ?? 0,
-          d.explodeDelta ?? 0,
-          d.sliceDelta ?? 0
-        );
-        if (d.explodeDelta) setExplode(res.explode);
-        if (d.sliceDelta) {
-          setSliceEnabled(res.sliceEnabled);
-          setSliceY(res.sliceY);
-        }
-      }
-    };
     const handleCycle = () => {
       const next = eng?.cyclePreset();
       if (next) {
@@ -132,23 +98,10 @@ export function HoloLabWidget({
         setExplode(0);
       }
     };
-    const handleCyclePrev = () => {
-      const prev = eng?.cyclePresetPrev();
-      if (prev) {
-        setModelId(prev);
-        setExplode(0);
-      }
-    };
 
-    window.addEventListener('jarvis:holo-rotate', handleRotate);
-    window.addEventListener('jarvis:holo-transform', handleTransform);
     window.addEventListener('jarvis:holo-cycle', handleCycle);
-    window.addEventListener('jarvis:holo-cycle-prev', handleCyclePrev);
     return () => {
-      window.removeEventListener('jarvis:holo-rotate', handleRotate);
-      window.removeEventListener('jarvis:holo-transform', handleTransform);
       window.removeEventListener('jarvis:holo-cycle', handleCycle);
-      window.removeEventListener('jarvis:holo-cycle-prev', handleCyclePrev);
       eng?.dispose();
       engineRef.current = null;
     };
@@ -371,16 +324,6 @@ export function HoloLabWidget({
             title="Toggle CAD Callout Labels"
           >
             <Tag size={11} /> Labels
-          </button>
-
-          <button
-            type="button"
-            className={`btn-pill${handTrackingActive ? ' on' : ''}`}
-            style={{ fontSize: 10.5, padding: '3px 8px' }}
-            onClick={onToggleHandTracking}
-            title="Link Mid-Air MediaPipe Hand Gestures"
-          >
-            <Hand size={11} /> {handTrackingActive ? 'Hands Linked' : 'Link Hands'}
           </button>
 
           <button

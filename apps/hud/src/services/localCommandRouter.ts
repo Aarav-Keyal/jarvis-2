@@ -17,7 +17,6 @@ export interface LocalFastPathResult {
   mark4Action?: { action: Mark4UiAction; payload?: Record<string, unknown> };
   closeAllWidgets?: boolean;
   openFeaturesModal?: boolean;
-  captureDualStereoPrompt?: string;
   startTimer?: { seconds: number; label: string };
   persona?: PersonaMode;
   theme?: ThemeId;
@@ -53,18 +52,15 @@ export function matchLocalFastPath(
   const lower = text.toLowerCase();
   if (!text) return { handled: false };
 
-  // 1. UI Mode & J.A.R.V.I.S. LIVE Continuous Voice Triggers
-  if (/^(?:go\s+live|start\s+live(?:\s+mode)?|live\s+mode|continuous\s+conversation|talk\s+live)$/i.test(lower)) {
+  // 1. End Conversation / Standby Voice & Text Triggers
+  if (
+    /^(?:end(?:\s+(?:conversation|session|chat|voice))?|stop\s+(?:jarvis|listening|talking|live(?:\s+mode)?)|shut\s+up|go\s+to\s+(?:sleep|standby)|sleep(?:\s+jarvis)?|that(?:'s|\s+is)\s+all(?:\s+for\s+now)?|bye\s+jarvis|goodbye\s+jarvis)$/i.test(
+      lower
+    )
+  ) {
     return {
       handled: true,
-      mark4Action: { action: 'start_live_mode' },
-      reply: 'J.A.R.V.I.S. Live active. Go ahead, Sir.',
-    };
-  }
-  if (/^(?:stop\s+live(?:\s+mode)?|end\s+live(?:\s+mode)?|exit\s+live(?:\s+mode)?|go\s+to\s+standby|sleep\s+jarvis|that(?:'s|\s+is)\s+all(?:\s+for\s+now)?)$/i.test(lower)) {
-    return {
-      handled: true,
-      mark4Action: { action: 'stop_live_mode' },
+      mark4Action: { action: 'end_conversation' },
       reply: 'Standing by, Sir.',
     };
   }
@@ -93,90 +89,7 @@ export function matchLocalFastPath(
     };
   }
 
-  // 2.4 Dual-Camera Stereo Vision & Mode Commands
-  if (
-    /\b(?:analyze|inspect|look|describe|see|scan|check|capture|snap)\b.*?\b(?:both\s+cameras?|dual\s*cam(?:era)?|stereo|front\s+and\s+side)\b/i.test(
-      lower
-    )
-  ) {
-    return {
-      handled: true,
-      captureDualStereoPrompt: text,
-      reply: 'Snapping synchronized Front + Side Logitech stereo vision, Sir.',
-    };
-  }
-  if (
-    /\b(?:use|switch\s+to|enable)\s+(?:both\s+cameras?|dual\s*(?:camera|stereo)(?:\s+mode)?)\b/i.test(
-      lower
-    )
-  ) {
-    return {
-      handled: true,
-      mark4Action: { action: 'set_camera_mode', payload: { mode: 'both' } },
-      reply: 'Dual-camera stereo vision engaged (Front + Side Logitech), Sir.',
-    };
-  }
-  if (
-    /\b(?:use|switch\s+to|enable)\s+(?:the\s+)?(?:logitech|side|external)\s*cam(?:era)?(?:\s+mode)?\b/i.test(
-      lower
-    )
-  ) {
-    return {
-      handled: true,
-      mark4Action: { action: 'set_camera_mode', payload: { mode: 'side' } },
-      reply: 'Switched optics to Side Logitech camera, Sir.',
-    };
-  }
-  if (
-    /\b(?:use|switch\s+to|enable)\s+(?:the\s+)?(?:front|integrated|built-in)\s*cam(?:era)?(?:\s+mode)?\b/i.test(
-      lower
-    )
-  ) {
-    return {
-      handled: true,
-      mark4Action: { action: 'set_camera_mode', payload: { mode: 'front' } },
-      reply: 'Switched optics to built-in Front camera, Sir.',
-    };
-  }
-  if (/\bswap\s+(?:front\s+and\s+side\s+)?cameras?\b/i.test(lower)) {
-    return {
-      handled: true,
-      mark4Action: { action: 'swap_cameras' },
-      reply: 'Swapped Front and Side camera channels, Sir.',
-    };
-  }
-
-  // 2.5 Iron Man Mark IV Stark Lab Fast-Path Commands
-  if (
-    /\b(?:turn off|stop|disable|exit)\s+(?:hand\s*tracking|gestures?|air\s*draw)\b/i.test(lower)
-  ) {
-    return {
-      handled: true,
-      mark4Action: { action: 'toggle_hand_tracking', payload: { enabled: false } },
-      reply: 'Hand tracking disengaged and optics camera released, Sir.',
-    };
-  }
-  if (
-    /\b(?:air\s*draw(?:\s+mode)?|draw\s+in\s+(?:the\s+)?air)\b/i.test(lower) &&
-    !/\bsolve\b/i.test(lower)
-  ) {
-    return {
-      handled: true,
-      mark4Action: { action: 'toggle_hand_tracking', payload: { enabled: true, airDraw: true } },
-      reply: 'Mid-Air Holographic Air-Draw mode active. Point with your index finger, Sir.',
-    };
-  }
-  if (
-    /\b(?:(?:stealth\s+)?hand\s*tracking|stealth\s+hands?|gesture\s*mode|control\s+with\s+(?:my\s+)?hands|stealth\s+hand\s+rotation)\b/i.test(
-      lower
-    )
-  ) {
-    return {
-      handled: true,
-      mark4Action: { action: 'toggle_hand_tracking', payload: { enabled: true } },
-      reply: 'Stealth dual-camera hand rotation active (zero overlay on screen), Sir.',
-    };
-  }
+  // 2.5 Iron Man Mark IV/V Stark Lab HUD Fast-Path Commands
 
   // Hologram Explode / Reassemble / Slice / Shader controls
   if (/\b(?:explode|pull apart|separate parts)\b.*?\b(?:hologram|model|assembly|reactor|turbine|helmet|parts)?\b/i.test(lower) && /\b(?:hologram|explode|pull apart|separate parts)\b/i.test(lower)) {
@@ -330,8 +243,12 @@ export function matchLocalFastPath(
   }
 
   // 5. Instant Widget Triggers (12 Holographic Widgets)
-  // Calculator: "open calculator [and calculate 45 * 89]"
-  if (/\bcalculator\b/i.test(lower) && (WIDGET_VERB.test(lower) || lower === 'calculator')) {
+  // Calculator: "open calculator [and calculate 45 * 89]" (leave "windows calculator" to Python fast-command)
+  if (
+    /\bcalculator\b/i.test(lower) &&
+    !/\b(?:windows|pc|desktop|system)\s+calculator\b/i.test(lower) &&
+    (WIDGET_VERB.test(lower) || lower === 'calculator')
+  ) {
     const afterCalc = text.replace(/^.*?\bcalculator\b(?:\s*(?:and\s*)?(?:calculate|compute|solve|eval(?:uate)?)?)?/i, '').trim();
     const expr = cleanMathExpr(afterCalc);
     return {
@@ -473,7 +390,10 @@ export function matchLocalFastPath(
   if (/^(?:activate\s+|switch\s+to\s+|enable\s+)?(?:ai\s+)?architect(?:\s+mode)?$/i.test(lower)) {
     return { handled: true, persona: 'architect', reply: 'AI Architect mode active, Sir.' };
   }
-  if (/^(?:activate\s+|switch\s+to\s+|enable\s+)?(?:deep\s+)?focus(?:\s+mode)?$/i.test(lower)) {
+  if (
+    /^(?:activate\s+|switch\s+to\s+|enable\s+)?(?:deep\s+)?focus(?:\s+mode)?$/i.test(lower) &&
+    (!laptopOnline || /\bdeep\s+focus\b/i.test(lower))
+  ) {
     return { handled: true, persona: 'focus', reply: 'Deep Focus Protocol active, Sir.' };
   }
   if (/^(?:activate\s+|switch\s+to\s+|enable\s+)?executive(?:\s+mode)?$/i.test(lower)) {
@@ -499,51 +419,19 @@ export function matchLocalFastPath(
     return { handled: true, theme: 'crimson', reply: 'Core morphed to Tactical Crimson, Sir.' };
   }
 
-  // 7. Instant Media & Volume Hardware Fast-Path (when Windows Laptop Agent is online)
-  if (laptopOnline) {
-    if (/^(?:pause|stop)\s+(?:the\s+)?(?:music|spotify|song|playback)$/i.test(lower)) {
-      return {
-        handled: true,
-        localAction: { tool_name: 'laptop_spotify_control', parameters: { action: 'pause' } },
-      };
-    }
-    if (/^(?:resume|unpause|continue)\s+(?:the\s+)?(?:music|spotify|song|playback)$/i.test(lower)) {
-      return {
-        handled: true,
-        localAction: { tool_name: 'laptop_spotify_control', parameters: { action: 'play' } },
-      };
-    }
-    if (/^(?:next\s+(?:song|track)|skip\s+(?:song|track|this))$/i.test(lower)) {
-      return {
-        handled: true,
-        localAction: { tool_name: 'laptop_spotify_control', parameters: { action: 'next' } },
-      };
-    }
-    if (/^(?:prev(?:ious)?\s+(?:song|track)|last\s+track|go\s+back\s+a\s+song)$/i.test(lower)) {
-      return {
-        handled: true,
-        localAction: { tool_name: 'laptop_spotify_control', parameters: { action: 'previous' } },
-      };
-    }
-    if (/^(?:volume\s+up|turn\s+(?:up\s+)?(?:the\s+)?volume(?:\s+up)?|louder)$/i.test(lower)) {
-      return {
-        handled: true,
-        localAction: { tool_name: 'laptop_system_control', parameters: { action: 'volume_up' } },
-      };
-    }
-    if (/^(?:volume\s+down|turn\s+(?:down\s+)?(?:the\s+)?volume(?:\s+down)?|quieter|lower\s+volume)$/i.test(lower)) {
-      return {
-        handled: true,
-        localAction: { tool_name: 'laptop_system_control', parameters: { action: 'volume_down' } },
-      };
-    }
-    if (/^(?:mute|mute\s+(?:laptop|audio|sound|volume))$/i.test(lower)) {
-      return {
-        handled: true,
-        localAction: { tool_name: 'laptop_system_control', parameters: { action: 'mute' } },
-      };
-    }
-  }
-
   return { handled: false };
+}
+
+/**
+ * Lightweight hint for SpeechRecognition fast silence cutoff (600ms vs 1250ms).
+ * Short command phrases finalize faster so Spotify/PW/Apps trigger near-instantly.
+ */
+export function isLikelyInstantCommand(rawText: string): boolean {
+  const clean = rawText.trim().toLowerCase();
+  if (!clean) return false;
+  const words = clean.split(/\s+/);
+  if (words.length > 7) return false;
+  return /^(?:(?:hey|ok|okay)\s+)?(?:jarvis\s+)?(?:open|launch|start|play|pause|resume|unpause|next|prev(?:ious)?|skip|volume|louder|quieter|mute|unmute|brightness|set|timer|close|end|stop|shut|google|study\s+mode|coding\s+mode|focus\s+mode|chill\s+mode|exam\s+sprint|new\s+tab|close\s+tab|fullscreen|lock\s+screen|show\s+desktop|minimize|maximize|snap|switch|zen|clear)\b/i.test(
+    clean
+  );
 }

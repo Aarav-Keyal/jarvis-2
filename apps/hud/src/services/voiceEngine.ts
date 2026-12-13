@@ -7,6 +7,7 @@ import { speechController } from './speechRecognition';
 export interface SpeakCallbacks {
   onStart?: (tier: TtsTier) => void;
   onEnd?: () => void;
+  preferFastLocalTts?: boolean;
 }
 
 class JarvisVoiceEngine {
@@ -179,6 +180,14 @@ class JarvisVoiceEngine {
     speechController.setSpeakingPaused(true);
 
     try {
+      // Fast local confirmation path (sub-second Python Fast-Trigger responses skip ElevenLabs network hop)
+      if (callbacks?.preferFastLocalTts) {
+        callbacks?.onStart?.('browser-british');
+        await this.speakBritishSystemTts(text);
+        callbacks?.onEnd?.();
+        return 'browser-british';
+      }
+
       // Tier 1: Local ElevenLabs via Windows Laptop Agent
       if (laptopOnline && cfg.localAgent) {
         const localBlob = await fetchLaptopTtsAudio(cfg, text);

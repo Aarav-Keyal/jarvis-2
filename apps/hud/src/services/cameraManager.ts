@@ -1,40 +1,34 @@
-import type { CameraCaptureMode, CameraDeviceOption, CameraPrefs } from '../types/jarvis';
+import type { CameraDeviceOption, CameraPrefs } from '../types/jarvis';
 
-const CAM_PREFS_KEY = 'j2_dual_cam_prefs_v1';
-
-const SIDE_CAM_RE = /logitech|c920|c922|c270|c310|brio|usb\s*video|external|webcam/i;
-const FRONT_CAM_RE = /integrated|built-?in|facetime|hd\s*user|front|laptop|truevision|easycamera|ir\s*camera/i;
-
-function classifyLabel(label: string): 'front' | 'side' | 'unknown' {
-  if (SIDE_CAM_RE.test(label)) return 'side';
-  if (FRONT_CAM_RE.test(label)) return 'front';
-  return 'unknown';
-}
+const CAM_PREFS_KEY = 'j2_single_cam_prefs_v1';
+const PREFERRED_EXTERNAL_RE = /logitech|c920|c922|c270|c310|brio|usb\s*video|external/i;
 
 function loadPrefs(): CameraPrefs {
   try {
     const raw = localStorage.getItem(CAM_PREFS_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<CameraPrefs>;
-      const mode: CameraCaptureMode =
-        parsed.mode === 'front' || parsed.mode === 'side' ? parsed.mode : 'both';
       return {
-        mode,
-        frontDeviceId: typeof parsed.frontDeviceId === 'string' ? parsed.frontDeviceId : '',
-        sideDeviceId: typeof parsed.sideDeviceId === 'string' ? parsed.sideDeviceId : '',
+        selectedDeviceId:
+          typeof parsed.selectedDeviceId === 'string' ? parsed.selectedDeviceId : '',
       };
     }
   } catch {
     // Ignore storage read failure
   }
-  return { mode: 'both', frontDeviceId: '', sideDeviceId: '' };
+  return { selectedDeviceId: '' };
 }
 
-class DualCameraManager {
+/**
+ * Clean Single-Camera Manager (Mark V):
+ * Auto-selects external Logitech / USB camera when plugged in and falls back cleanly
+ * to the built-in camera when external camera is unavailable. Zero dual-stream conflicts.
+ */
+class SingleCameraManager {
   private prefs: CameraPrefs = loadPrefs();
   private devices: CameraDeviceOption[] = [];
   private listeners = new Set<() => void>();
-  private liveVideos: Partial<Record<'front' | 'side', HTMLVideoElement>> = {};
+  private liveVideo: HTMLVideoElement | null = null;
 
   private persist(): void {
     try {
@@ -67,45 +61,18 @@ class DualCameraManager {
     return [...this.devices];
   }
 
-  public setCaptureMode(mode: CameraCaptureMode): void {
-    if (this.prefs.mode === mode) return;
-    this.prefs = { ...this.prefs, mode };
+  public setSelectedDevice(deviceId: string): void {
+    this.prefs = { selectedDeviceId: deviceId };
     this.persist();
     this.notify();
   }
 
-  public setFrontDevice(deviceId: string): void {
-    this.prefs = { ...this.prefs, frontDeviceId: deviceId };
-    this.persist();
-    this.notify();
+  public registerLiveVideo(video: HTMLVideoElement | null): void {
+    this.liveVideo = video;
   }
 
-  public setSideDevice(deviceId: string): void {
-    this.prefs = { ...this.prefs, sideDeviceId: deviceId };
-    this.persist();
-    this.notify();
-  }
-
-  public swapFrontAndSide(): void {
-    this.prefs = {
-      ...this.prefs,
-      frontDeviceId: this.prefs.sideDeviceId,
-      sideDeviceId: this.prefs.frontDeviceId,
-    };
-    this.persist();
-    this.notify();
-  }
-
-  public registerLiveVideo(role: 'front' | 'side', video: HTMLVideoElement | null): void {
-    if (video) {
-      this.liveVideos[role] = video;
-    } else {
-      delete this.liveVideos[role];
-    }
-  }
-
-  public getLiveVideo(role: 'front' | 'side'): HTMLVideoElement | null {
-    const v = this.liveVideos[role];
+  public getLiveVideo(): HTMLVideoElement | null {
+    const v = this.liveVideo;
     if (v && v.readyState >= 2 && v.videoWidth > 0) return v;
     return null;
   }
@@ -119,7 +86,6 @@ class DualCameraManager {
     let rawList = await navigator.mediaDevices.enumerateDevices().catch(() => []);
     let videoInputs = rawList.filter((d) => d.kind === 'videoinput');
 
-    // Optionally unlock device labels if browser masked them before permission
     if (
       allowPermissionProbe &&
       videoInputs.length > 0 &&
@@ -141,115 +107,82 @@ class DualCameraManager {
       return {
         deviceId: d.deviceId,
         label,
-        roleHint: classifyLabel(label),
+        preferred: PREFERRED_EXTERNAL_RE.test(label),
       };
     });
 
     this.devices = mapped;
-    this.autoAssignRoles(mapped);
+    this.ensureDefaultSelected(mapped);
     return mapped;
   }
 
-  private autoAssignRoles(list: CameraDeviceOption[]): void {
+  private ensureDefaultSelected(list: CameraDeviceOption[]): void {
     if (list.length === 0) return;
-
     const ids = new Set(list.map((d) => d.deviceId));
-    let frontId = ids.has(this.prefs.frontDeviceId) ? this.prefs.frontDeviceId : '';
-    let sideId = ids.has(this.prefs.sideDeviceId) ? this.prefs.sideDeviceId : '';
-
-    if (!sideId) {
-      const sideMatch = list.find((d) => d.roleHint === 'side' && d.deviceId !== frontId);
-      if (sideMatch) {
-        sideId = sideMatch.deviceId;
-      } else if (list.length >= 2) {
-        const fallbackSide = list.find((d) => d.deviceId !== frontId && d.roleHint !== 'front');
-        if (fallbackSide) sideId = fallbackSide.deviceId;
-      }
+    if (this.prefs.selectedDeviceId && ids.has(this.prefs.selectedDeviceId)) {
+      return;
     }
-
-    if (!frontId) {
-      const frontMatch = list.find((d) => d.roleHint === 'front' && d.deviceId !== sideId);
-      if (frontMatch) {
-        frontId = frontMatch.deviceId;
-      } else {
-        const remaining = list.find((d) => d.deviceId !== sideId) || list[0];
-        if (remaining) frontId = remaining.deviceId;
-      }
-    }
-
-    // Ensure distinct IDs if 2+ devices exist
-    if (list.length >= 2 && frontId && frontId === sideId) {
-      const alt = list.find((d) => d.deviceId !== frontId);
-      if (alt) sideId = alt.deviceId;
-    }
-
-    if (frontId !== this.prefs.frontDeviceId || sideId !== this.prefs.sideDeviceId) {
-      this.prefs = { ...this.prefs, frontDeviceId: frontId, sideDeviceId: sideId };
+    const preferred = list.find((d) => d.preferred) || list[0];
+    if (preferred) {
+      this.prefs = { selectedDeviceId: preferred.deviceId };
       this.persist();
     }
   }
 
-  public async resolveRoleIds(): Promise<{
-    frontId: string;
-    sideId: string;
-    hasDual: boolean;
+  public async resolveSelectedId(): Promise<{
+    selectedId: string;
+    selectedLabel: string;
     devices: CameraDeviceOption[];
   }> {
     const devices = await this.enumerateCameras(false);
-    const frontId = this.prefs.frontDeviceId || devices[0]?.deviceId || '';
-    const sideId =
-      this.prefs.sideDeviceId && this.prefs.sideDeviceId !== frontId
-        ? this.prefs.sideDeviceId
-        : devices.find((d) => d.deviceId !== frontId)?.deviceId || '';
+    const match =
+      devices.find((d) => d.deviceId === this.prefs.selectedDeviceId) ||
+      devices.find((d) => d.preferred) ||
+      devices[0];
     return {
-      frontId,
-      sideId,
-      hasDual: Boolean(frontId && sideId && frontId !== sideId),
+      selectedId: match?.deviceId || '',
+      selectedLabel: match?.label || 'Default Camera',
       devices,
     };
   }
 
-  public async openRoleStream(
-    role: 'front' | 'side',
-    idealWidth = 640,
-    idealHeight = 480
-  ): Promise<MediaStream | null> {
-    if (!navigator.mediaDevices?.getUserMedia) return null;
-    const { frontId, sideId } = await this.resolveRoleIds();
-    const targetId = role === 'front' ? frontId : sideId;
-    if (!targetId && role === 'side') return null;
+  public async openSelectedStream(
+    idealWidth = 960,
+    idealHeight = 720
+  ): Promise<{ stream: MediaStream | null; label: string }> {
+    if (!navigator.mediaDevices?.getUserMedia) return { stream: null, label: '' };
+    const { selectedId, selectedLabel } = await this.resolveSelectedId();
 
-    if (targetId) {
+    if (selectedId) {
       try {
-        return await navigator.mediaDevices.getUserMedia({
+        const stream = await navigator.mediaDevices.getUserMedia({
           video: {
-            deviceId: { exact: targetId },
+            deviceId: { exact: selectedId },
             width: { ideal: idealWidth },
             height: { ideal: idealHeight },
           },
           audio: false,
         });
+        return { stream, label: selectedLabel };
       } catch {
-        if (role === 'side') return null;
+        // Selected device busy/disconnected; fall back to default camera
       }
     }
 
-    if (role === 'front') {
-      try {
-        return await navigator.mediaDevices.getUserMedia({
-          video: {
-            facingMode: 'user',
-            width: { ideal: idealWidth },
-            height: { ideal: idealHeight },
-          },
-          audio: false,
-        });
-      } catch {
-        return null;
-      }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: {
+          facingMode: 'user',
+          width: { ideal: idealWidth },
+          height: { ideal: idealHeight },
+        },
+        audio: false,
+      });
+      return { stream, label: 'Device Camera' };
+    } catch {
+      return { stream: null, label: '' };
     }
-    return null;
   }
 }
 
-export const cameraManager = new DualCameraManager();
+export const cameraManager = new SingleCameraManager();

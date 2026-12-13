@@ -393,19 +393,21 @@ def handle_desktop_automate(params: Dict[str, Any]) -> str:
         return f"Focused '{win['title']}' on your laptop, Sir."
 
     if act in ("minimize_window", "minimize"):
-        win = find_window_by_query(target)
-        if not win:
+        win = find_window_by_query(target) if target else None
+        hwnd = win["hwnd"] if win else USER32.GetForegroundWindow()
+        if not hwnd:
             raise HTTPException(status_code=404, detail=f"No open window matching '{target}'.")
-        USER32.ShowWindow(win["hwnd"], SW_MINIMIZE)
-        return f"Minimized '{win['title']}', Sir."
+        USER32.ShowWindow(hwnd, SW_MINIMIZE)
+        return f"Minimized '{win['title'] if win else 'active window'}', Sir."
 
     if act in ("maximize_window", "maximize"):
-        win = find_window_by_query(target)
-        if not win:
+        win = find_window_by_query(target) if target else None
+        hwnd = win["hwnd"] if win else USER32.GetForegroundWindow()
+        if not hwnd:
             raise HTTPException(status_code=404, detail=f"No open window matching '{target}'.")
-        focus_hwnd(win["hwnd"])
-        USER32.ShowWindow(win["hwnd"], SW_MAXIMIZE)
-        return f"Maximized '{win['title']}', Sir."
+        focus_hwnd(hwnd)
+        USER32.ShowWindow(hwnd, SW_MAXIMIZE)
+        return f"Maximized '{win['title'] if win else 'active window'}', Sir."
 
     if act in ("restore_window", "restore"):
         win = find_window_by_query(target)

@@ -47,6 +47,7 @@ from desktop_automation import (
 )
 from pw_engine import handle_pw_control
 from spotify_engine import get_now_playing, handle_spotify_control
+from fast_trigger_engine import match_and_dispatch
 
 # ============================================================
 # CONFIGURATION & PATH RESOLUTION
@@ -68,7 +69,7 @@ WAKE_PHRASE = "Yes Sir, how can I help you today?"
 exhausted_keys: set[str] = set()
 BOOT_TS = time.time()
 
-app = FastAPI(title="J.A.R.V.I.S. 2.0 (Mark III Ultra) — Windows 11 OS Engine", version="3.0.0")
+app = FastAPI(title="J.A.R.V.I.S. 2.0 (Mark V Ultra) — Windows 11 OS Engine", version="5.0.0")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -188,7 +189,7 @@ def launch_windows_app(
         return "Opened Microsoft Edge on your laptop, Sir."
 
     if key in ("spotify", "spotify app"):
-        return handle_spotify_control({"action": "play_song" if q else "play", "query": q})
+        return handle_spotify_control({"action": "play_song" if q else "open", "query": q})
 
     if key in ("pw", "physics wallah", "physicswallah"):
         return handle_pw_control({"action": "open", "query": q, "url": safe_url or ""})
@@ -269,11 +270,17 @@ def launch_windows_app(
             return "Opened VLC on your laptop, Sir."
         raise HTTPException(status_code=404, detail="VLC Media Player not found on this laptop.")
 
-    if key in ("pdfgear", "filmora"):
-        shortcut = find_desktop_shortcut([key])
+    if key in ("pdfgear", "filmora", "shapr3d"):
+        shortcut = find_desktop_shortcut([key, "shapr"] if key == "shapr3d" else [key])
         if shortcut:
             os.startfile(shortcut)
             return f"Opened {key.upper()} on your laptop, Sir."
+        if key == "shapr3d":
+            try:
+                os.startfile("shapr3d:")
+                return "Opened Shapr3D on your laptop, Sir."
+            except Exception:
+                pass
         raise HTTPException(status_code=404, detail=f"{key} shortcut not found on Desktop.")
 
     if key == "discord":
@@ -480,13 +487,19 @@ def capture_webcam_b64(max_width: int = 960) -> str:
 
 
 def capture_webcam_bundle(
-    mode: str = "both",
+    mode: str = "single",
     front_index: Optional[int] = None,
     side_index: Optional[int] = None,
+    camera_index: Optional[int] = None,
     max_width: int = 960,
 ) -> tuple[str, str, List[Dict[str, Any]]]:
     try:
-        return capture_camera_payload(mode=mode, front_index=front_index, side_index=side_index)
+        return capture_camera_payload(
+            camera_index=camera_index,
+            mode=mode,
+            front_index=front_index,
+            side_index=side_index,
+        )
     except Exception:
         relay = get_vision_relay_url()
         try:
@@ -513,6 +526,11 @@ class ExecuteReq(BaseModel):
     owner_command: str = ""
 
 
+class FastCommandReq(BaseModel):
+    text: str
+    dry_run: bool = False
+
+
 class TTSReq(BaseModel):
     text: str
     voice_id: Optional[str] = None
@@ -523,8 +541,8 @@ def health() -> Dict[str, Any]:
     vs = probe_vision_studio()
     return {
         "ok": True,
-        "version": "3.0",
-        "service": "jarvis_laptop_agent_3.0_mark_iii",
+        "version": "5.0",
+        "service": "jarvis_laptop_agent_5.0_mark_v",
         "hud_dist_ready": (HUD_DIST_DIR / "index.html").exists(),
         "active_elevenlabs_keys": len(load_elevenlabs_keys()),
         "exhausted_elevenlabs_keys": len(exhausted_keys),
@@ -541,7 +559,7 @@ def vitals() -> Dict[str, Any]:
     vs = probe_vision_studio()
     return {
         "ok": True,
-        "version": "3.0",
+        "version": "5.0",
         "cpu": cpu,
         "ram": ram,
         "disk": disk,
@@ -565,13 +583,9 @@ def api_windows() -> Dict[str, Any]:
     return {"ok": True, "windows": wins}
 
 
-@app.post("/api/execute")
-def execute_action(
-    req: ExecuteReq, x_jarvis_pc_token: Optional[str] = Header(default=None)
-) -> Dict[str, Any]:
-    verify_token(x_jarvis_pc_token)
-    tool = req.tool_name.strip().lower()
-    params = req.parameters or {}
+def _dispatch_tool(tool_name: str, parameters: Dict[str, Any]) -> Dict[str, Any]:
+    tool = tool_name.strip().lower()
+    params = parameters or {}
 
     if tool == "laptop_open_app":
         return {
@@ -626,10 +640,13 @@ def execute_action(
             "image_source": "screen",
         }
     if tool == "laptop_capture_camera":
-        cam_mode = str(params.get("mode", "both")).lower()
+        cam_mode = str(params.get("mode", "single")).lower()
+        cam_idx = int(params["camera_index"]) if params.get("camera_index") is not None else None
         fi = int(params["front_index"]) if params.get("front_index") is not None else None
         si = int(params["side_index"]) if params.get("side_index") is not None else None
-        b64, src, used = capture_webcam_bundle(mode=cam_mode, front_index=fi, side_index=si)
+        b64, src, used = capture_webcam_bundle(
+            mode=cam_mode, front_index=fi, side_index=si, camera_index=cam_idx
+        )
         return {
             "ok": True,
             "image_base64": b64,
@@ -638,6 +655,22 @@ def execute_action(
             "cameras": used,
         }
     raise HTTPException(status_code=400, detail=f"Unknown tool: {tool}")
+
+
+@app.post("/api/fast-command")
+def api_fast_command(
+    req: FastCommandReq, x_jarvis_pc_token: Optional[str] = Header(default=None)
+) -> Dict[str, Any]:
+    verify_token(x_jarvis_pc_token)
+    return match_and_dispatch(req.text, _dispatch_tool, dry_run=bool(req.dry_run))
+
+
+@app.post("/api/execute")
+def execute_action(
+    req: ExecuteReq, x_jarvis_pc_token: Optional[str] = Header(default=None)
+) -> Dict[str, Any]:
+    verify_token(x_jarvis_pc_token)
+    return _dispatch_tool(req.tool_name, req.parameters or {})
 
 
 @app.get("/api/cameras")
@@ -660,14 +693,15 @@ def api_screen(x_jarvis_pc_token: Optional[str] = Header(default=None)) -> Dict[
 @app.get("/api/camera")
 @app.post("/api/camera")
 def api_camera(
-    mode: str = "both",
+    mode: str = "single",
+    camera_index: Optional[int] = None,
     front_index: Optional[int] = None,
     side_index: Optional[int] = None,
     x_jarvis_pc_token: Optional[str] = Header(default=None),
 ) -> Dict[str, Any]:
     verify_token(x_jarvis_pc_token)
     b64, src, used = capture_webcam_bundle(
-        mode=mode, front_index=front_index, side_index=side_index
+        mode=mode, front_index=front_index, side_index=side_index, camera_index=camera_index
     )
     return {
         "ok": True,

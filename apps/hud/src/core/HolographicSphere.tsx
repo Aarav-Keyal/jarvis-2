@@ -64,57 +64,9 @@ export function HolographicSphere({
       engineRef.current?.setPointer(nx, ny);
     };
 
-    const handleHandSpin = (e: Event) => {
-      const detail = (
-        e as CustomEvent<{
-          dx: number;
-          dy: number;
-          depthDelta?: number;
-          ringExpand?: number;
-          dRoll?: number;
-        }>
-      ).detail;
-      if (detail) {
-        engineRef.current?.applyHandRotation(
-          detail.dx,
-          detail.dy,
-          detail.depthDelta ?? 0,
-          detail.ringExpand ?? 0,
-          detail.dRoll ?? 0
-        );
-      }
-    };
-
-    const handleHandPulse = (e: Event) => {
-      const intensity = (e as CustomEvent<{ intensity?: number }>).detail?.intensity ?? 0.85;
-      engineRef.current?.triggerKineticPulse(intensity);
-    };
-
-    const handleHandReset = () => {
-      engineRef.current?.resetOrientation();
-    };
-
-    const handleHandBrake = () => {
-      engineRef.current?.brakeRotation();
-    };
-
-    const handleHandPunch = () => {
-      engineRef.current?.applyPunchShockwave();
-    };
-
     window.addEventListener('pointermove', handlePointerMove, { passive: true });
-    window.addEventListener('jarvis:sphere-spin', handleHandSpin);
-    window.addEventListener('jarvis:sphere-reset', handleHandReset);
-    window.addEventListener('jarvis:sphere-brake', handleHandBrake);
-    window.addEventListener('jarvis:sphere-punch', handleHandPunch);
-    window.addEventListener('jarvis:sphere-pulse', handleHandPulse);
     return () => {
       window.removeEventListener('pointermove', handlePointerMove);
-      window.removeEventListener('jarvis:sphere-spin', handleHandSpin);
-      window.removeEventListener('jarvis:sphere-reset', handleHandReset);
-      window.removeEventListener('jarvis:sphere-brake', handleHandBrake);
-      window.removeEventListener('jarvis:sphere-punch', handleHandPunch);
-      window.removeEventListener('jarvis:sphere-pulse', handleHandPulse);
       engine?.dispose();
       engineRef.current = null;
     };
@@ -215,9 +167,37 @@ export function HolographicSphere({
           ref={hitTargetRef}
           type="button"
           className="core-click-target"
-          onClick={onTapCore}
-          title="Tap J.A.R.V.I.S. Neural Core to Speak or Interrupt"
-          aria-label="Tap J.A.R.V.I.S. Neural Core to Speak or Interrupt"
+          title="Tap J.A.R.V.I.S. Neural Core to Speak or Drag to Orbit"
+          aria-label="Tap J.A.R.V.I.S. Neural Core to Speak or Drag to Orbit"
+          onPointerDown={(e) => {
+            const startX = e.clientX;
+            const startY = e.clientY;
+            let lastX = startX;
+            let lastY = startY;
+            let dragged = false;
+
+            const onMove = (mv: PointerEvent) => {
+              const dxPx = mv.clientX - lastX;
+              const dyPx = mv.clientY - lastY;
+              lastX = mv.clientX;
+              lastY = mv.clientY;
+              if (Math.hypot(mv.clientX - startX, mv.clientY - startY) > 6) {
+                dragged = true;
+              }
+              if (dragged) {
+                const w = window.innerWidth || 1280;
+                const h = window.innerHeight || 800;
+                engineRef.current?.applyOrbitDelta(dxPx / w, dyPx / h);
+              }
+            };
+            const onUp = () => {
+              window.removeEventListener('pointermove', onMove);
+              window.removeEventListener('pointerup', onUp);
+              if (!dragged) onTapCore();
+            };
+            window.addEventListener('pointermove', onMove, { passive: true });
+            window.addEventListener('pointerup', onUp, { once: true });
+          }}
         />
       )}
     </>

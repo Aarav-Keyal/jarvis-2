@@ -1,5 +1,5 @@
 import type {
-  CameraCaptureMode,
+  FastCommandResponse,
   JarvisConfig,
   LaptopHealthResponse,
   LaptopVitalsResponse,
@@ -66,6 +66,27 @@ export async function fetchSpotifyNowPlaying(
   }
 }
 
+export async function runFastLaptopCommand(
+  cfg: JarvisConfig,
+  text: string,
+  dryRun = false
+): Promise<FastCommandResponse | null> {
+  const base = cleanBase(cfg.localAgent);
+  if (!base || !text.trim()) return null;
+  try {
+    const resp = await fetch(`${base}/api/fast-command`, {
+      method: 'POST',
+      headers: buildHeaders(cfg.token),
+      body: JSON.stringify({ text, dry_run: dryRun }),
+      signal: AbortSignal.timeout(1800),
+    });
+    if (!resp.ok) return null;
+    return (await resp.json()) as FastCommandResponse;
+  } catch {
+    return null;
+  }
+}
+
 export async function executeLaptopAction(
   cfg: JarvisConfig,
   action: LocalActionPayload
@@ -116,7 +137,7 @@ export async function captureLaptopScreen(
 
 export async function fetchLaptopCameras(
   cfg: JarvisConfig
-): Promise<Array<{ index: number; label: string; role: string; resolution?: string }>> {
+): Promise<Array<{ index: number; label: string; role: string; preferred?: boolean; resolution?: string }>> {
   const base = cleanBase(cfg.localAgent);
   if (!base) return [];
   try {
@@ -128,7 +149,13 @@ export async function fetchLaptopCameras(
     if (!resp.ok) return [];
     const data = (await resp.json()) as {
       ok?: boolean;
-      cameras?: Array<{ index: number; label: string; role: string; resolution?: string }>;
+      cameras?: Array<{
+        index: number;
+        label: string;
+        role: string;
+        preferred?: boolean;
+        resolution?: string;
+      }>;
     };
     return data.ok && Array.isArray(data.cameras) ? data.cameras : [];
   } catch {
@@ -138,11 +165,12 @@ export async function fetchLaptopCameras(
 
 export async function captureLaptopCamera(
   cfg: JarvisConfig,
-  mode: CameraCaptureMode = 'both'
-): Promise<{ base64: string; mime: string; imageSource: 'camera' | 'dual_camera' } | null> {
+  cameraIndex?: number
+): Promise<{ base64: string; mime: string; imageSource: 'camera' } | null> {
   const base = cleanBase(cfg.localAgent);
   if (!base) return null;
-  const resp = await fetch(`${base}/api/camera?mode=${encodeURIComponent(mode)}`, {
+  const qs = typeof cameraIndex === 'number' ? `?camera_index=${cameraIndex}` : '';
+  const resp = await fetch(`${base}/api/camera${qs}`, {
     method: 'GET',
     headers: buildHeaders(cfg.token, false),
     signal: AbortSignal.timeout(10000),
@@ -152,13 +180,12 @@ export async function captureLaptopCamera(
     ok?: boolean;
     image_base64?: string;
     image_mime?: string;
-    image_source?: string;
   };
   if (data.ok && data.image_base64) {
     return {
       base64: data.image_base64,
       mime: data.image_mime || 'image/jpeg',
-      imageSource: data.image_source === 'dual_camera' ? 'dual_camera' : 'camera',
+      imageSource: 'camera',
     };
   }
   return null;

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ChevronDown, Ear, MessageSquare, Mic, Radio, Settings, Sparkles, Timer, Zap } from 'lucide-react';
+import { ChevronDown, Ear, MessageSquare, Mic, Settings, Sparkles, Timer, Zap } from 'lucide-react';
 import { PERSONAS, THEME_IDS, THEMES } from '../config/themes';
 import type { VoiceState } from '../services/speechRecognition';
 import type { PersonaMode, ThemeId, UiMode } from '../types/jarvis';
@@ -15,7 +15,7 @@ interface TopBarProps {
   activeTheme: ThemeId;
   uiMode: UiMode;
   wakeEnabled: boolean;
-  liveMode: boolean;
+  conversationActive: boolean;
   voiceState: VoiceState;
   micLevel: number;
   micAlive: boolean;
@@ -25,7 +25,6 @@ interface TopBarProps {
   onSelectTheme: (theme: ThemeId) => void;
   onSelectUiMode: (mode: UiMode) => void;
   onToggleWake: () => void;
-  onToggleLive: () => void;
   onOpenFeatures: () => void;
   onToggleTimer: () => void;
   onOpenDrawer: () => void;
@@ -49,7 +48,7 @@ export function TopBar({
   activeTheme,
   uiMode,
   wakeEnabled,
-  liveMode,
+  conversationActive,
   voiceState,
   micLevel,
   micAlive,
@@ -59,7 +58,6 @@ export function TopBar({
   onSelectTheme,
   onSelectUiMode,
   onToggleWake,
-  onToggleLive,
   onOpenFeatures,
   onToggleTimer,
   onOpenDrawer,
@@ -200,41 +198,23 @@ export function TopBar({
           </div>
         </div>
 
-        {/* Top-Right: Live Mode + Wake Word + ✨ Features + ⚡ Vault + ⚙️ Settings */}
+        {/* Top-Right: Unified Wake Word + ✨ Features + ⚡ Vault + ⚙️ Settings */}
         <div className="topbar-right">
           <button
             type="button"
-            className={`btn-pill live-pill${liveMode ? ' active' : ''}`}
-            onClick={onToggleLive}
-            title="J.A.R.V.I.S. LIVE — Continuous Gemini-Live Voice Conversation"
-          >
-            <Radio size={13} className={liveMode ? 'live-spin-icon' : ''} />
-            <span className="hide-sm">{liveMode ? 'End Live' : 'Live'}</span>
-            {liveMode && (
-              <span
-                className="live-dot-indicator"
-                style={{
-                  transform: `scale(${(1 + micLevel * 0.85).toFixed(2)})`,
-                }}
-              />
-            )}
-          </button>
-
-          <button
-            type="button"
-            className={`btn-pill${wakeEnabled ? ' on' : ''}`}
+            className={`btn-pill${wakeEnabled || conversationActive ? ' on' : ''}`}
             onClick={onToggleWake}
-            title="Hands-Free 'Jarvis' Wake Word (Self-Healing)"
+            title="Hands-Free Voice: Say 'Jarvis' to activate -> keep talking -> say 'End'"
           >
             <Ear size={13} />
             <span className="hide-sm">
-              {wakeEnabled
-                ? voiceState === 'ACTIVE_LISTEN'
-                  ? 'Listening'
-                  : 'Wake On'
-                : 'Wake Off'}
+              {conversationActive || voiceState === 'CONVERSATION_ACTIVE'
+                ? 'Active'
+                : wakeEnabled
+                  ? 'Wake On'
+                  : 'Wake Off'}
             </span>
-            {wakeEnabled && (
+            {(wakeEnabled || conversationActive) && (
               <span
                 className="wake-telemetry-dot"
                 style={{
