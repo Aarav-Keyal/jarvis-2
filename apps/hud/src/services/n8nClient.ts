@@ -140,35 +140,28 @@ export async function fetchN8nDashboard(
   return data;
 }
 
-export async function sendGuardianOverrideCloud(
+export async function sendGuardianOverrideNtfy(
   cfg: JarvisConfig,
   action: GuardianOverrideAction
 ): Promise<boolean> {
-  const base = cleanBase(cfg.n8nBase);
-  if (!base || !cfg.token) return false;
+  const topic = (cfg.guardianNtfyTopic || '').trim().replace(/[^a-zA-Z0-9_-]/g, '');
+  if (!topic) return false;
   try {
     const resp = await fetchWithTimeout(
-      `${base}/jarvis-dashboard`,
+      `https://ntfy.sh/${topic}`,
       {
         method: 'POST',
         headers: {
-          'Content-Type': 'application/json',
-          'X-Jarvis-Token': cfg.token.trim(),
+          'Content-Type': 'text/plain; charset=utf-8',
+          Title: 'JARVIS Guardian Control',
         },
         body: JSON.stringify({
-          action: 'save_note',
-          title: GUARDIAN_CONTROL_NOTE_TITLE,
-          category: 'guardian',
-          content: JSON.stringify({
-            action,
-            ts: Date.now(),
-            source: 'android_apk',
-          }),
-          due_date: '',
-          status: 'active',
+          action,
+          ts: Date.now(),
+          source: 'android_apk',
         }),
       },
-      10000
+      8000
     );
     return resp.ok;
   } catch {

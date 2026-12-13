@@ -25,6 +25,12 @@ from fastapi.staticfiles import StaticFiles
 from PIL import Image
 from pydantic import BaseModel
 
+BASE_DIR = Path(__file__).resolve().parent
+REPO_ROOT = BASE_DIR.parent.parent
+# Load root .env first, then allow services/laptop_agent/.env overrides
+load_dotenv(REPO_ROOT / ".env", override=False)
+load_dotenv(BASE_DIR / ".env", override=True)
+
 from browser_engine import handle_browser_automate, handle_youtube_play
 from dual_camera_engine import capture_camera_payload, list_cameras
 from desktop_automation import (
@@ -61,15 +67,11 @@ from focus_guardian_engine import focus_guardian
 # ============================================================
 # CONFIGURATION & PATH RESOLUTION
 # ============================================================
-BASE_DIR = Path(__file__).resolve().parent
-REPO_ROOT = BASE_DIR.parent.parent
 HUD_DIST_DIR = REPO_ROOT / "apps" / "hud" / "dist"
 LEGACY_HUD_FILE = REPO_ROOT / "JARVIS_2.0_Mark_II" / "Jarvis.html"
 
 KEYS_FILE = BASE_DIR / "elevenlabs_keys.txt"
 WAKE_CACHE = BASE_DIR / "wake_greeting.mp3"
-
-load_dotenv(BASE_DIR / ".env")
 
 DEFAULT_VOICE_ID = os.getenv("ELEVENLABS_VOICE_ID", "JBFqnCBsd6RMkjVDRZzb").strip()
 ELEVENLABS_MODEL = "eleven_flash_v2_5"
@@ -565,8 +567,9 @@ class TTSReq(BaseModel):
 
 
 class ConfigureCloudReq(BaseModel):
-    dashboard_url: str
-    app_token: str
+    ntfy_topic: str = ""
+    dashboard_url: str = ""
+    app_token: str = ""
 
 
 class GuardianOverrideReq(BaseModel):
@@ -727,7 +730,11 @@ def api_guardian_configure_cloud(
     req: ConfigureCloudReq, x_jarvis_pc_token: Optional[str] = Header(default=None)
 ) -> Dict[str, Any]:
     verify_token(x_jarvis_pc_token)
-    return focus_guardian.configure_cloud(req.dashboard_url, req.app_token)
+    return focus_guardian.configure_cloud(
+        ntfy_topic=req.ntfy_topic,
+        dashboard_url=req.dashboard_url,
+        app_token=req.app_token,
+    )
 
 
 @app.post("/api/guardian/ping-exec")

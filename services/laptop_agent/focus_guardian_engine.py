@@ -7,6 +7,7 @@ import ctypes
 from ctypes import wintypes
 import json
 import os
+import re
 import subprocess
 import sys
 import threading
@@ -567,7 +568,7 @@ class FocusGuardianEngine:
                 "rest_reason": rest["reason"],
                 "execution_counter": int(self._state.get("execution_counter", 0)),
                 "watchdog_alive": self._watchdog_alive,
-                "cloud_relay_configured": CLOUD_CONFIG_FILE.exists(),
+                "cloud_relay_configured": bool(self._get_ntfy_topic()),
                 "watchdog_stop_requested": bool(self._state.get("watchdog_stop_requested", False)),
                 "shutdown_all_requested": bool(self._state.get("shutdown_all_requested", False)),
             }
@@ -600,15 +601,41 @@ class FocusGuardianEngine:
                 self.save_now()
         return self.get_mentor_guidance()
 
-    def configure_cloud(self, dashboard_url: str, app_token: str) -> Dict[str, Any]:
+    def _sanitize_ntfy_topic(self, raw: str) -> str:
+        return re.sub(r"[^a-zA-Z0-9_-]", "", (raw or "").strip())
+
+    def _get_ntfy_topic(self) -> str:
+        env_topic = self._sanitize_ntfy_topic(os.getenv("GUARDIAN_NTFY_TOPIC", ""))
+        if env_topic:
+            return env_topic
+        if not CLOUD_CONFIG_FILE.exists():
+            return ""
+        try:
+            cfg = json.loads(CLOUD_CONFIG_FILE.read_text(encoding="utf-8"))
+            return self._sanitize_ntfy_topic(str(cfg.get("ntfy_topic") or ""))
+        except Exception:
+            return ""
+
+    def configure_cloud(
+        self,
+        ntfy_topic: str = "",
+        dashboard_url: str = "",
+        app_token: str = "",
+    ) -> Dict[str, Any]:
+        """Configure optional zero-quota ntfy.sh SSE remote topic (never polls n8n)."""
+        _ = (dashboard_url, app_token)  # Explicitly unused: zero n8n polling allowed
+        clean_topic = self._sanitize_ntfy_topic(ntfy_topic)
         payload = {
-            "dashboard_url": (dashboard_url or "").strip(),
-            "app_token": (app_token or "").strip(),
+            "ntfy_topic": clean_topic,
             "updated_at": time.time(),
         }
         CLOUD_CONFIG_TMP_FILE.write_text(json.dumps(payload, indent=2), encoding="utf-8")
         os.replace(CLOUD_CONFIG_TMP_FILE, CLOUD_CONFIG_FILE)
-        return {"ok": True, "cloud_relay_configured": True}
+        return {
+            "ok": True,
+            "cloud_relay_configured": bool(self._get_ntfy_topic()),
+            "ntfy_topic_configured": bool(clean_topic),
+        }
 
     def record_execution(self, force_watcher: bool = False) -> int:
         should_spawn = False
@@ -715,18 +742,13 @@ class FocusGuardianEngine:
 
         raise ValueError(f"Unknown Guardian override action: {action}")
 
-    def apply_cloud_control_record(
+    def apply_remote_control_payload(
         self,
-        note_record: Dict[str, Any],
+        payload: Dict[str, Any],
         dry_run: bool = False,
     ) -> Dict[str, Any]:
-        """Parse and idempotently execute a __JARVIS_GUARDIAN_CONTROL__ Vault record."""
-        if not isinstance(note_record, dict) or note_record.get("title") != "__JARVIS_GUARDIAN_CONTROL__":
-            return {"ok": False, "ignored": True, "reason": "Not a control record"}
-
-        try:
-            payload = json.loads(str(note_record.get("content") or "{}"))
-        except Exception:
+        """Validate and idempotently execute an Android APK remote control JSON payload."""
+        if not isinstance(payload, dict):
             return {"ok": False, "ignored": True, "reason": "Malformed JSON"}
 
         action = str(payload.get("action") or "").strip().upper()
@@ -746,56 +768,77 @@ class FocusGuardianEngine:
         res = self.apply_override(action=action, source=source, dry_run=dry_run)
         return {**res, "ignored": False, "ts": ts}
 
-    def poll_cloud_relay_once(self) -> Optional[Dict[str, Any]]:
-        if not CLOUD_CONFIG_FILE.exists():
-            return None
-        try:
-            cfg = json.loads(CLOUD_CONFIG_FILE.read_text(encoding="utf-8"))
-        except Exception:
-            return None
-
-        url = str(cfg.get("dashboard_url") or "").strip()
-        tok = str(cfg.get("app_token") or "").strip()
-        if not url or not tok:
-            return None
+    def apply_cloud_control_record(
+        self,
+        note_record: Dict[str, Any],
+        dry_run: bool = False,
+    ) -> Dict[str, Any]:
+        """Parse and idempotently execute a local __JARVIS_GUARDIAN_CONTROL__ payload."""
+        if not isinstance(note_record, dict) or note_record.get("title") != "__JARVIS_GUARDIAN_CONTROL__":
+            return {"ok": False, "ignored": True, "reason": "Not a control record"}
 
         try:
-            resp = requests.post(
-                url,
-                headers={"Content-Type": "application/json", "X-Jarvis-Token": tok},
-                json={"action": "get"},
-                timeout=6.0,
-            )
-            if resp.status_code != 200:
-                return None
-            data = resp.json()
+            payload = json.loads(str(note_record.get("content") or "{}"))
         except Exception:
-            return None
+            return {"ok": False, "ignored": True, "reason": "Malformed JSON"}
 
-        notes = [
-            n
-            for n in (data.get("notes") or [])
-            if isinstance(n, dict) and n.get("title") == "__JARVIS_GUARDIAN_CONTROL__"
-        ]
-        if not notes:
-            return None
+        return self.apply_remote_control_payload(payload, dry_run=dry_run)
 
-        # Pick record with highest ts
-        best_note = None
-        best_ts = -1.0
-        for n in notes:
-            try:
-                p = json.loads(str(n.get("content") or "{}"))
-                t = float(p.get("ts") or 0)
-                if t > best_ts:
-                    best_ts = t
-                    best_note = n
-            except Exception:
+    def _ntfy_sse_loop(self) -> None:
+        """Zero-quota optional ntfy.sh SSE listener (disabled by default unless topic is set)."""
+        while self._running:
+            topic = self._get_ntfy_topic()
+            if not topic:
+                # Disabled by default — ZERO outbound network requests!
+                for _ in range(15):
+                    if not self._running:
+                        return
+                    time.sleep(2.0)
                 continue
 
-        if best_note is None:
-            return None
-        return self.apply_cloud_control_record(best_note)
+            sse_url = f"https://ntfy.sh/{topic}/sse"
+            try:
+                with requests.get(
+                    sse_url,
+                    headers={"Accept": "text/event-stream"},
+                    stream=True,
+                    timeout=(10.0, 75.0),
+                ) as resp:
+                    if resp.status_code != 200:
+                        time.sleep(5.0)
+                        continue
+                    for raw_line in resp.iter_lines(decode_unicode=True):
+                        if not self._running:
+                            return
+                        if self._get_ntfy_topic() != topic:
+                            break
+                        if not raw_line or not raw_line.startswith("data:"):
+                            continue
+                        data_str = raw_line[5:].strip()
+                        if not data_str or data_str.startswith(":"):
+                            continue
+                        try:
+                            evt = json.loads(data_str)
+                        except Exception:
+                            continue
+                        if evt.get("event") != "message":
+                            continue
+                        raw_msg = str(evt.get("message") or "").strip()
+                        if not raw_msg:
+                            continue
+                        try:
+                            cmd_payload = json.loads(raw_msg)
+                        except Exception:
+                            continue
+                        try:
+                            self.apply_remote_control_payload(cmd_payload)
+                        except Exception:
+                            pass
+            except Exception:
+                for _ in range(5):
+                    if not self._running:
+                        return
+                    time.sleep(1.0)
 
     def _tick_monitor(self, dt_sec: float = 1.5) -> None:
         title, proc_name = _get_foreground_window_info()
@@ -875,14 +918,6 @@ class FocusGuardianEngine:
                 pass
             time.sleep(1.5)
 
-    def _cloud_poll_loop(self) -> None:
-        while self._running:
-            try:
-                self.poll_cloud_relay_once()
-            except Exception:
-                pass
-            time.sleep(8.0)
-
     def start(self) -> None:
         if self._running:
             return
@@ -891,7 +926,7 @@ class FocusGuardianEngine:
             target=self._monitor_loop, daemon=True, name="jarvis-focus-guardian"
         ).start()
         threading.Thread(
-            target=self._cloud_poll_loop, daemon=True, name="jarvis-guardian-cloud-poll"
+            target=self._ntfy_sse_loop, daemon=True, name="jarvis-guardian-ntfy-sse"
         ).start()
 
     def stop(self) -> None:

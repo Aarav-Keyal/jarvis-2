@@ -53,6 +53,7 @@ export function SettingsModal({
   const [visionRelay, setVisionRelay] = useState(config.visionRelay);
   const [autoSpeak, setAutoSpeak] = useState(config.autoSpeak);
   const [voiceId, setVoiceId] = useState(config.voiceId);
+  const [guardianNtfyTopic, setGuardianNtfyTopic] = useState(config.guardianNtfyTopic || '');
   const [showToken, setShowToken] = useState(false);
 
   const [camDevices, setCamDevices] = useState<CameraDeviceOption[]>(() =>
@@ -78,6 +79,7 @@ export function SettingsModal({
     setVisionRelay(config.visionRelay);
     setAutoSpeak(config.autoSpeak);
     setVoiceId(config.voiceId || DEFAULT_ELEVENLABS_VOICE_ID);
+    setGuardianNtfyTopic(config.guardianNtfyTopic || '');
     setProbe({ n8n: 'idle', laptop: 'idle', vision: 'idle' });
     setQrOpen(false);
     setCamPrefs(cameraManager.getPrefs());
@@ -105,6 +107,7 @@ export function SettingsModal({
     visionRelay: visionRelay.trim().replace(/\/+$/, ''),
     autoSpeak,
     voiceId: (voiceId || DEFAULT_ELEVENLABS_VOICE_ID).trim(),
+    guardianNtfyTopic: guardianNtfyTopic.trim().replace(/[^a-zA-Z0-9_-]/g, ''),
   };
 
   const handleTest = async () => {
@@ -232,6 +235,19 @@ export function SettingsModal({
             value={voiceId}
             onChange={(e) => setVoiceId(e.target.value)}
             placeholder={DEFAULT_ELEVENLABS_VOICE_ID}
+          />
+        </div>
+
+        <div>
+          <label className="form-lbl" htmlFor="cfgNtfy">
+            Guardian Off-Wi-Fi ntfy.sh Topic (Optional • Zero-Quota SSE)
+          </label>
+          <input
+            id="cfgNtfy"
+            className="field"
+            value={guardianNtfyTopic}
+            onChange={(e) => setGuardianNtfyTopic(e.target.value)}
+            placeholder="Leave blank to disable (uses Direct Wi-Fi LAN only)"
           />
         </div>
 

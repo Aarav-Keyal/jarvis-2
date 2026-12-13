@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -66,64 +68,86 @@ def _launch_watchdog() -> None:
         pass
 
 
-def _backup_cloud_kill_check(st: dict) -> bool:
-    """Poll n8n Dashboard directly as backup in case laptop_agent died when APK hit STOP."""
-    if not CLOUD_CONFIG_FILE.exists():
-        return False
-    try:
-        cfg = json.loads(CLOUD_CONFIG_FILE.read_text(encoding="utf-8"))
-        url = str(cfg.get("dashboard_url") or "").strip()
-        tok = str(cfg.get("app_token") or "").strip()
-        if not url or not tok:
-            return False
-        resp = requests.post(
-            url,
-            headers={"Content-Type": "application/json", "X-Jarvis-Token": tok},
-            json={"action": "get"},
-            timeout=6.0,
-        )
-        if resp.status_code != 200:
-            return False
-        notes = resp.json().get("notes") or []
-    except Exception:
-        return False
+def _get_ntfy_topic() -> str:
+    raw = os.getenv("GUARDIAN_NTFY_TOPIC", "").strip()
+    if not raw and CLOUD_CONFIG_FILE.exists():
+        try:
+            cfg = json.loads(CLOUD_CONFIG_FILE.read_text(encoding="utf-8"))
+            raw = str(cfg.get("ntfy_topic") or "").strip()
+        except Exception:
+            raw = ""
+    return re.sub(r"[^a-zA-Z0-9_-]", "", raw)
 
-    last_ts = float(st.get("last_cloud_command_ts", 0))
-    for n in notes:
-        if not isinstance(n, dict) or n.get("title") != "__JARVIS_GUARDIAN_CONTROL__":
+
+def _ntfy_backup_sse_worker(stop_evt: threading.Event) -> None:
+    """Optional zero-quota ntfy.sh SSE listener if topic is set; zero requests otherwise."""
+    while not stop_evt.is_set():
+        topic = _get_ntfy_topic()
+        if not topic:
+            stop_evt.wait(30.0)
             continue
         try:
-            payload = json.loads(str(n.get("content") or "{}"))
-            ts = float(payload.get("ts") or 0)
-            src = str(payload.get("source") or "")
-            act = str(payload.get("action") or "").upper()
-            if src == "android_apk" and ts > last_ts and act == "EMERGENCY_STOP":
-                st["enabled"] = False
-                st["always_on_lock"] = False
-                st["override_mode"] = "STOPPED"
-                st["watchdog_stop_requested"] = True
-                st["shutdown_all_requested"] = True
-                st["last_cloud_command_ts"] = ts
-                _write_state_atomic(st)
-                return True
+            with requests.get(
+                f"https://ntfy.sh/{topic}/sse",
+                headers={"Accept": "text/event-stream"},
+                stream=True,
+                timeout=(10.0, 75.0),
+            ) as resp:
+                if resp.status_code != 200:
+                    stop_evt.wait(5.0)
+                    continue
+                for raw_line in resp.iter_lines(decode_unicode=True):
+                    if stop_evt.is_set() or _get_ntfy_topic() != topic:
+                        break
+                    if not raw_line or not raw_line.startswith("data:"):
+                        continue
+                    data_str = raw_line[5:].strip()
+                    if not data_str or data_str.startswith(":"):
+                        continue
+                    try:
+                        evt = json.loads(data_str)
+                        if evt.get("event") != "message":
+                            continue
+                        payload = json.loads(str(evt.get("message") or "{}"))
+                    except Exception:
+                        continue
+                    if payload.get("source") != "android_apk":
+                        continue
+                    action = str(payload.get("action") or "").upper()
+                    ts = float(payload.get("ts") or 0)
+                    st = _read_state()
+                    if ts <= float(st.get("last_cloud_command_ts", 0)):
+                        continue
+                    if action == "EMERGENCY_STOP":
+                        st["last_cloud_command_ts"] = ts
+                        st["enabled"] = False
+                        st["always_on_lock"] = False
+                        st["override_mode"] = "STOPPED"
+                        st["paused_until_ts"] = 0
+                        st["watchdog_stop_requested"] = True
+                        st["shutdown_all_requested"] = True
+                        _write_state_atomic(st)
+                        stop_evt.set()
+                        return
         except Exception:
-            continue
-    return False
+            stop_evt.wait(5.0)
 
 
 def main() -> int:
-    last_cloud_check = 0.0
+    stop_evt = threading.Event()
+    if _get_ntfy_topic():
+        threading.Thread(
+            target=_ntfy_backup_sse_worker,
+            args=(stop_evt,),
+            daemon=True,
+            name="jarvis-sentinel-ntfy-sse",
+        ).start()
 
     while True:
         st = _read_state()
         if st.get("watchdog_stop_requested") or st.get("shutdown_all_requested"):
+            stop_evt.set()
             return 0
-
-        now = time.time()
-        if now - last_cloud_check >= 12.0:
-            last_cloud_check = now
-            if _backup_cloud_kill_check(st):
-                return 0
 
         if not _is_script_running("jarvis_watchdog.py"):
             _launch_watchdog()

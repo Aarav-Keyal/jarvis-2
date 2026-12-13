@@ -111,6 +111,7 @@ export interface JarvisConfig {
   visionRelay: string;
   autoSpeak: boolean;
   voiceId: string;
+  guardianNtfyTopic?: string;
 }
 
 export interface VisualCapture {

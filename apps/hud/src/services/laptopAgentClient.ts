@@ -252,15 +252,14 @@ export async function fetchGuardianStatus(
 
 export async function configureGuardianCloud(cfg: JarvisConfig): Promise<boolean> {
   const base = cleanBase(cfg.localAgent);
-  const n8n = cleanBase(cfg.n8nBase);
-  if (!base || !n8n || !cfg.token.trim()) return false;
+  const topic = (cfg.guardianNtfyTopic || '').trim().replace(/[^a-zA-Z0-9_-]/g, '');
+  if (!base || !topic) return false;
   try {
     const resp = await fetch(`${base}/api/guardian/configure-cloud`, {
       method: 'POST',
       headers: buildHeaders(cfg.token),
       body: JSON.stringify({
-        dashboard_url: `${n8n}/jarvis-dashboard`,
-        app_token: cfg.token.trim(),
+        ntfy_topic: topic,
       }),
       signal: AbortSignal.timeout(4000),
     });

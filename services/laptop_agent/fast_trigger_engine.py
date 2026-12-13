@@ -329,8 +329,35 @@ def _match_intent(text: str) -> Optional[FastMatch]:
         )
 
     # ------------------------------------------------------------
-    # 1. SPOTIFY & MUSIC PLAYBACK
+    # 1. SPOTIFY & MUSIC PLAYBACK (+ PENDING WORK FAST TRIGGER)
     # ------------------------------------------------------------
+    is_pending_work = bool(
+        re.match(
+            r"^(?:(?:i\s+am|i'm|im|currently)\s+)?doing\s+(?:my\s+)?pending\s+work\b",
+            low,
+        )
+        or re.match(
+            r"^(?:save|note|remember|log)\s+that\s+(?:i\s+am|i'm|im)\s+doing\s+(?:my\s+)?pending\s+work\b",
+            low,
+        )
+        or re.match(
+            r"^(?:(?:start|activate|enter|turn\s+on|switch\s+to)\s+)?pending\s+work\s+mode\b",
+            low,
+        )
+        or re.match(
+            r"^(?:open\s+spotify\s+and\s+)?(?:play|open|start|put\s+on)\s+(?:my\s+)?pending\s+work(?:\s+completion)?(?:\s+playlist|\s+songs?)?$",
+            low,
+        )
+    )
+    if is_pending_work:
+        return FastMatch(
+            action_id="spotify_pending_work",
+            tool_name="laptop_spotify_control",
+            parameters={"action": "play_my_playlist"},
+            reply="Got it — firing up Pending Work Completion @261213.8 on Spotify right now.",
+            spoken_text="Got it — firing up your pending work playlist on Spotify.",
+        )
+
     if re.match(r"^(?:open|launch|start|show|focus)\s+(?:my\s+|the\s+)?spotify(?:\s+app)?$", low):
         return FastMatch(
             action_id="spotify_open",

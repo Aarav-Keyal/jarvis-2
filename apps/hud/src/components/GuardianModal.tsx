@@ -16,7 +16,7 @@ import {
   X,
 } from 'lucide-react';
 import { sendGuardianOverrideLan } from '../services/laptopAgentClient';
-import { sendGuardianOverrideCloud } from '../services/n8nClient';
+import { sendGuardianOverrideNtfy } from '../services/n8nClient';
 import type {
   GuardianOverrideAction,
   GuardianStatusResponse,
@@ -87,21 +87,22 @@ export function GuardianModal({
     setSending(action);
     setDeliveryInfo('');
     try {
-      const [lanRes, cloudOk] = await Promise.all([
+      const [lanRes, ntfyOk] = await Promise.all([
         sendGuardianOverrideLan(config, action),
-        sendGuardianOverrideCloud(config, action),
+        sendGuardianOverrideNtfy(config, action),
       ]);
       if (lanRes.status) {
         onStatusUpdate(lanRes.status);
       }
+      const hasNtfy = Boolean(config.guardianNtfyTopic?.trim());
       const lanTag = lanRes.ok ? 'LAN ✓' : 'LAN offline';
-      const cloudTag = cloudOk ? 'Cloud Relay ✓' : 'Cloud failed';
-      setDeliveryInfo(`Dispatched (${lanTag} • ${cloudTag})`);
+      const ntfyTag = hasNtfy ? (ntfyOk ? ' • ntfy SSE ✓' : ' • ntfy failed') : '';
+      setDeliveryInfo(`Dispatched (${lanTag}${ntfyTag})`);
 
-      if (lanRes.ok || cloudOk) {
-        onToast(`${action.replace('_', ' ')} sent (${lanTag} • ${cloudTag})`, 'ok');
+      if (lanRes.ok || ntfyOk) {
+        onToast(`${action.replace('_', ' ')} sent (${lanTag}${ntfyTag})`, 'ok');
       } else {
-        onToast('Could not reach laptop LAN or n8n Cloud Relay', 'err');
+        onToast('Could not reach laptop LAN (or optional ntfy topic not set)', 'err');
       }
     } finally {
       setSending(null);

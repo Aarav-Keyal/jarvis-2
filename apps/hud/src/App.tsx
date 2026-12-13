@@ -390,8 +390,8 @@ export function App() {
     if (g && g.ok) {
       setGuardianStatus(g);
     }
-    if (cfg.n8nBase && cfg.token) {
-      const sig = `${cfg.localAgent}|${cfg.n8nBase}|${cfg.token}`;
+    if (cfg.guardianNtfyTopic?.trim()) {
+      const sig = `${cfg.localAgent}|${cfg.guardianNtfyTopic.trim()}`;
       if (cloudRelaySyncedRef.current !== sig) {
         const synced = await configureGuardianCloud(cfg);
         if (synced) cloudRelaySyncedRef.current = sig;
@@ -1315,11 +1315,13 @@ export function App() {
       if (ok) {
         pushToast('Neural Link Connected!', 'ok');
       }
-      void refreshDashboard();
+      if (drawerOpen) {
+        void refreshDashboard();
+      }
       void refreshVitals();
       void refreshGuardian();
     },
-    [pingSystems, pushToast, refreshDashboard, refreshGuardian, refreshVitals]
+    [drawerOpen, pingSystems, pushToast, refreshDashboard, refreshGuardian, refreshVitals]
   );
 
   const timerBtnText =

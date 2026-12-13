@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -223,6 +224,8 @@ def _check_whatsapp_inbox() -> bool:
 
 
 def _check_cloud_vault() -> bool:
+    if os.getenv("GUARDIAN_ALLOW_CLOUD_SYLLABUS", "").strip().lower() != "true":
+        return False
     if not CLOUD_CONFIG_FILE.exists():
         return False
     try:
