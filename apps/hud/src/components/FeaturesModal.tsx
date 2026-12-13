@@ -21,6 +21,7 @@ import {
   Play,
   Radio,
   Search,
+  Shield,
   Sparkles,
   Target,
   Timer,
@@ -49,7 +50,8 @@ export interface FeatureAction {
     | 'upload_photo'
     | 'toggle_wake'
     | 'close_widgets'
-    | 'open_drawer';
+    | 'open_drawer'
+    | 'open_guardian';
   widgetId?: WidgetId;
   widgetPayload?: Record<string, unknown>;
   persona?: PersonaMode;
@@ -167,6 +169,17 @@ const FEATURE_CATALOG: FeatureCardSpec[] = [
     examples: ['Architect mode', 'Deep focus mode', 'Auto mode'],
     icon: Code2,
     action: { type: 'persona', persona: 'architect' },
+  },
+  {
+    id: 'st_guardian',
+    category: 'study',
+    categoryLabel: 'Focus Guardian',
+    title: '🛡️ Focus Guardian & Android Master Kill-Switch',
+    description:
+      'Always-on YouTube/Shorts blocker (allows PW & study lectures), 3-day 120m+ merit reward expander, mentor advice & Android APK remote lock.',
+    examples: ['Guardian status', 'What should I do?', 'I finished Social Science'],
+    icon: Shield,
+    action: { type: 'open_guardian' },
   },
 
   // 2. INSTANT LAPTOP & SPOTIFY TRIGGERS

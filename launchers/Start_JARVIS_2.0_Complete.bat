@@ -1,5 +1,5 @@
 @echo off
-title J.A.R.V.I.S. 2.0 (Mark II) — Complete Windows 11 Launcher
+title J.A.R.V.I.S. 2.0 (Mark V.1) — Complete Windows 11 Launcher
 color 0B
 setlocal EnableDelayedExpansion
 
@@ -9,19 +9,18 @@ set "AGENT_DIR=%REPO_ROOT%\services\laptop_agent"
 set "HUD_DIR=%REPO_ROOT%\apps\hud"
 
 echo ============================================================
-echo    J.A.R.V.I.S. 2.0 (MARK II) — ULTIMATE DESKTOP SUITE
+echo    J.A.R.V.I.S. 2.0 (MARK V.1) — FOCUS GUARDIAN + STUDY OS
 echo ============================================================
 echo.
 
 where python >nul 2>nul
 if errorlevel 1 (
     echo [ERROR] Python 3.10+ is not installed or not in PATH!
-    echo Please install Python from python.org and check "Add Python to PATH".
     pause
     exit /b 1
 )
 
-echo [1/6] Checking Python OS Engine dependencies...
+echo [1/7] Checking Python OS Engine dependencies...
 python -c "import fastapi, uvicorn, cv2, mss, psutil, PIL, requests, dotenv, pyautogui, pygetwindow, pyperclip" >nul 2>nul
 if errorlevel 1 (
     echo Installing Python packages for Laptop Agent...
@@ -29,14 +28,11 @@ if errorlevel 1 (
     python -m pip install -r "%AGENT_DIR%\requirements.txt"
 )
 
-echo [2/6] Checking Flagship 3D HUD bundle ^(apps\hud\dist^)...
+echo [2/7] Checking Flagship 3D HUD bundle ^(apps\hud\dist^)...
 if not exist "%HUD_DIR%\dist\index.html" (
     where node >nul 2>nul
-    if errorlevel 1 (
-        echo [WARN] Node.js not found in PATH and apps\hud\dist is missing.
-        echo        Will serve fallback HUD if available.
-    ) else (
-        echo Building Flagship Three.js + React HUD bundle...
+    if not errorlevel 1 (
+        echo Building HUD bundle...
         pushd "%HUD_DIR%"
         if not exist "node_modules" call npm.cmd install
         call npm.cmd run build
@@ -44,7 +40,10 @@ if not exist "%HUD_DIR%\dist\index.html" (
     )
 )
 
-echo [3/6] Checking optional Vision Studio ^(port 8010^)...
+echo [3/7] Resetting Watchdog stop flags for active boot...
+python -c "import sys; sys.path.insert(0, r'%AGENT_DIR%'); from focus_guardian_engine import focus_guardian; focus_guardian.clear_stop_flags_on_boot()"
+
+echo [4/7] Checking optional Vision Studio ^(port 8010^)...
 set "VISION_DIR="
 if exist "%REPO_ROOT%\vision_studio\backend\vision_relay.py" set "VISION_DIR=%REPO_ROOT%\vision_studio"
 if not defined VISION_DIR if exist "%USERPROFILE%\Desktop\vision_studio\backend\vision_relay.py" set "VISION_DIR=%USERPROFILE%\Desktop\vision_studio"
@@ -53,24 +52,26 @@ if not defined VISION_DIR if exist "%USERPROFILE%\Desktop\JARVIS_2.0_Mark_II\bac
 if defined VISION_DIR (
     netstat -aon | findstr ":8010" | findstr "LISTENING" >nul 2>nul
     if errorlevel 1 (
-        echo Starting Vision Studio Relay on http://127.0.0.1:8010 ...
         start "JARVIS_Vision_Relay" /MIN cmd /c "cd /d "!VISION_DIR!" && python backend\vision_relay.py"
-    ) else (
-        echo Vision Studio Relay already active on port 8010.
     )
-) else (
-    echo Vision Studio folder not found ^(optional^). Built-in webcam/screen capture active.
 )
 
-echo [4/6] Clearing any older server on port 8000...
+echo [5/7] Clearing any stale server on port 8000 and starting Engine...
 for /f "tokens=5" %%a in ('netstat -aon ^| findstr ":8000" ^| findstr "LISTENING"') do (
     taskkill /F /PID %%a >nul 2>nul
 )
-
-echo [5/6] Starting J.A.R.V.I.S. 2.0 Windows 11 OS Engine ^(port 8000^)...
 start "JARVIS_2_Engine" /MIN cmd /c "cd /d "%AGENT_DIR%" && python jarvis_laptop_agent.py"
 
-echo [6/6] Waiting for Neural Core on http://127.0.0.1:8000 ...
+echo [6/7] Starting Twin Always-On Watchdog...
+for /f "delims=" %%P in ('where pythonw.exe 2^>nul') do (
+    set "PYTHONW_EXE=%%P"
+    goto :gotpyw
+)
+set "PYTHONW_EXE=python"
+:gotpyw
+start "" /MIN "%PYTHONW_EXE%" "%AGENT_DIR%\jarvis_watchdog.py"
+
+echo [7/7] Waiting for Neural Core on http://127.0.0.1:8000 ...
 set /a tries=0
 :waitloop
 set /a tries+=1
@@ -83,7 +84,7 @@ if errorlevel 1 (
 
 :launchnow
 echo.
-echo [READY] Launching J.A.R.V.I.S. 2.0 Mark II 3D Neural HUD...
+echo [READY] Launching J.A.R.V.I.S. 2.0 3D Neural HUD...
 if exist "C:\Program Files\Google\Chrome\Application\chrome.exe" (
     start "" "C:\Program Files\Google\Chrome\Application\chrome.exe" --app=http://127.0.0.1:8000 --window-size=1360,860
 ) else if exist "%LOCALAPPDATA%\Google\Chrome\Application\chrome.exe" (
@@ -95,6 +96,6 @@ if exist "C:\Program Files\Google\Chrome\Application\chrome.exe" (
 )
 
 echo.
-echo J.A.R.V.I.S. 2.0 is running! Keep the minimized "JARVIS_2_Engine" window open.
+echo J.A.R.V.I.S. 2.0 (Mark V.1) is running with Always-On Focus Guardian!
 timeout /t 3 >nul
 exit /b 0

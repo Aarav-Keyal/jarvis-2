@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+from contextlib import asynccontextmanager
 import hmac
 import io
 import os
@@ -55,6 +56,7 @@ from study_engine import (
     start_study_sprint,
     update_syllabus_cache,
 )
+from focus_guardian_engine import focus_guardian
 
 # ============================================================
 # CONFIGURATION & PATH RESOLUTION
@@ -76,7 +78,26 @@ WAKE_PHRASE = "Yes Sir, how can I help you today?"
 exhausted_keys: set[str] = set()
 BOOT_TS = time.time()
 
-app = FastAPI(title="J.A.R.V.I.S. 2.0 (Mark V Ultra) — Windows 11 OS Engine", version="5.0.0")
+def _graceful_exit() -> None:
+    focus_guardian.stop()
+    os._exit(0)
+
+
+@asynccontextmanager
+async def _lifespan(_app: FastAPI):
+    focus_guardian.set_shutdown_callback(_graceful_exit)
+    focus_guardian.start()
+    try:
+        yield
+    finally:
+        focus_guardian.stop()
+
+
+app = FastAPI(
+    title="J.A.R.V.I.S. 2.0 (Mark V.1) — Focus Guardian & Windows 11 OS Engine",
+    version="5.1.0",
+    lifespan=_lifespan,
+)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -543,13 +564,23 @@ class TTSReq(BaseModel):
     voice_id: Optional[str] = None
 
 
+class ConfigureCloudReq(BaseModel):
+    dashboard_url: str
+    app_token: str
+
+
+class GuardianOverrideReq(BaseModel):
+    action: str
+    dry_run: bool = False
+
+
 @app.get("/api/health")
 def health() -> Dict[str, Any]:
     vs = probe_vision_studio()
     return {
         "ok": True,
-        "version": "5.0",
-        "service": "jarvis_laptop_agent_5.0_mark_v",
+        "version": "5.1",
+        "service": "jarvis_laptop_agent_5.1_guardian",
         "hud_dist_ready": (HUD_DIST_DIR / "index.html").exists(),
         "active_elevenlabs_keys": len(load_elevenlabs_keys()),
         "exhausted_elevenlabs_keys": len(exhausted_keys),
@@ -681,7 +712,48 @@ def api_fast_command(
     req: FastCommandReq, x_jarvis_pc_token: Optional[str] = Header(default=None)
 ) -> Dict[str, Any]:
     verify_token(x_jarvis_pc_token)
+    focus_guardian.record_execution()
     return match_and_dispatch(req.text, _dispatch_tool, dry_run=bool(req.dry_run))
+
+
+@app.get("/api/guardian/status")
+def api_guardian_status(x_jarvis_pc_token: Optional[str] = Header(default=None)) -> Dict[str, Any]:
+    verify_token(x_jarvis_pc_token)
+    return focus_guardian.get_mentor_guidance()
+
+
+@app.post("/api/guardian/configure-cloud")
+def api_guardian_configure_cloud(
+    req: ConfigureCloudReq, x_jarvis_pc_token: Optional[str] = Header(default=None)
+) -> Dict[str, Any]:
+    verify_token(x_jarvis_pc_token)
+    return focus_guardian.configure_cloud(req.dashboard_url, req.app_token)
+
+
+@app.post("/api/guardian/ping-exec")
+def api_guardian_ping_exec(x_jarvis_pc_token: Optional[str] = Header(default=None)) -> Dict[str, Any]:
+    verify_token(x_jarvis_pc_token)
+    cnt = focus_guardian.record_execution()
+    return {"ok": True, "execution_counter": cnt}
+
+
+@app.post("/api/guardian/override")
+def api_guardian_override(
+    req: GuardianOverrideReq,
+    x_jarvis_pc_token: Optional[str] = Header(default=None),
+    x_jarvis_remote_source: Optional[str] = Header(default=None),
+) -> Any:
+    verify_token(x_jarvis_pc_token)
+    src = (x_jarvis_remote_source or "").strip().lower()
+    if src != "android_apk":
+        return JSONResponse(
+            status_code=403,
+            content={"ok": False, "error": "Guardian overrides are restricted to the Android APK remote."},
+        )
+    try:
+        return focus_guardian.apply_override(req.action, source=src, dry_run=bool(req.dry_run))
+    except ValueError as err:
+        raise HTTPException(status_code=400, detail=str(err))
 
 
 @app.get("/api/syllabus")

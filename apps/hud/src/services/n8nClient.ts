@@ -1,10 +1,13 @@
 import type {
   DashboardResponse,
+  GuardianOverrideAction,
   JarvisAppRequest,
   JarvisAppResponse,
   JarvisConfig,
   JarvisPingResponse,
 } from '../types/jarvis';
+
+export const GUARDIAN_CONTROL_NOTE_TITLE = '__JARVIS_GUARDIAN_CONTROL__';
 
 async function fetchWithTimeout(
   url: string,
@@ -130,7 +133,47 @@ export async function fetchN8nDashboard(
   if (!resp.ok) {
     throw new Error(`Dashboard HTTP ${resp.status}`);
   }
-  return (await resp.json()) as DashboardResponse;
+  const data = (await resp.json()) as DashboardResponse;
+  if (Array.isArray(data.notes)) {
+    data.notes = data.notes.filter((n) => n?.title !== GUARDIAN_CONTROL_NOTE_TITLE);
+  }
+  return data;
+}
+
+export async function sendGuardianOverrideCloud(
+  cfg: JarvisConfig,
+  action: GuardianOverrideAction
+): Promise<boolean> {
+  const base = cleanBase(cfg.n8nBase);
+  if (!base || !cfg.token) return false;
+  try {
+    const resp = await fetchWithTimeout(
+      `${base}/jarvis-dashboard`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Jarvis-Token': cfg.token.trim(),
+        },
+        body: JSON.stringify({
+          action: 'save_note',
+          title: GUARDIAN_CONTROL_NOTE_TITLE,
+          category: 'guardian',
+          content: JSON.stringify({
+            action,
+            ts: Date.now(),
+            source: 'android_apk',
+          }),
+          due_date: '',
+          status: 'active',
+        }),
+      },
+      10000
+    );
+    return resp.ok;
+  } catch {
+    return false;
+  }
 }
 
 export async function fetchN8nTtsAudio(

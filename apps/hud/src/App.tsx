@@ -1,9 +1,11 @@
+import { Capacitor } from '@capacitor/core';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { CommandDock } from './components/CommandDock';
 import { CommandDrawer } from './components/CommandDrawer';
 import { FeaturesModal, type FeatureAction } from './components/FeaturesModal';
 import { FocusTimerOverlay, formatTimerDigits } from './components/FocusTimerOverlay';
 import { FollowupChips } from './components/FollowupChips';
+import { GuardianModal } from './components/GuardianModal';
 import { OnboardingGate } from './components/OnboardingGate';
 import { SettingsModal } from './components/SettingsModal';
 import { SpeakingStage } from './components/SpeakingStage';
@@ -21,8 +23,11 @@ import { audioAnalyzer } from './core/audioAnalyzer';
 import { HolographicSphere } from './core/HolographicSphere';
 import {
   checkLaptopHealth,
+  configureGuardianCloud,
   executeLaptopAction,
+  fetchGuardianStatus,
   fetchLaptopVitals,
+  pingGuardianExec,
   runFastLaptopCommand,
 } from './services/laptopAgentClient';
 import { matchLocalFastPath } from './services/localCommandRouter';
@@ -55,6 +60,7 @@ import type {
   DashboardResponse,
   DrawerTab,
   FocusTimerState,
+  GuardianStatusResponse,
   JarvisConfig,
   LaptopVitalsResponse,
   PersonaMode,
@@ -142,6 +148,8 @@ export function App() {
 
   const [widgets, setWidgets] = useState<WidgetState[]>([]);
   const [featuresOpen, setFeaturesOpen] = useState(false);
+  const [guardianOpen, setGuardianOpen] = useState(false);
+  const [guardianStatus, setGuardianStatus] = useState<GuardianStatusResponse | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [drawerTab, setDrawerTab] = useState<DrawerTab>('vault');
   const [dashData, setDashData] = useState<DashboardResponse | null>(null);
@@ -177,6 +185,9 @@ export function App() {
   coreStateRef.current = coreState;
   const widgetsRef = useRef(widgets);
   widgetsRef.current = widgets;
+  const guardianStatusRef = useRef<GuardianStatusResponse | null>(guardianStatus);
+  guardianStatusRef.current = guardianStatus;
+  const cloudRelaySyncedRef = useRef<string>('');
 
   const widgetZRef = useRef(44);
   const replyDimTimerRef = useRef<number | null>(null);
@@ -215,6 +226,24 @@ export function App() {
   useEffect(() => {
     applyDocumentTheme(theme);
   }, [theme]);
+
+  // Windows HUD close guard while Always-On Focus Guardian is active (Android APK overrides only)
+  useEffect(() => {
+    const isAndroidApk = Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android';
+    if (isAndroidApk) return;
+    const locked =
+      Boolean(guardianStatus?.always_on_lock) &&
+      (guardianStatus?.override_mode || 'ACTIVE') === 'ACTIVE';
+    if (!locked) return;
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue =
+        'J.A.R.V.I.S. Always-On Focus Guardian is active and will reopen automatically unless stopped from your Android APK.';
+      return e.returnValue;
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [guardianStatus?.always_on_lock, guardianStatus?.override_mode]);
 
   useEffect(() => {
     let mounted = true;
@@ -354,6 +383,22 @@ export function App() {
     return () => window.clearInterval(id);
   }, [timer.running, pushToast, speakResponse]);
 
+  const refreshGuardian = useCallback(async () => {
+    const cfg = configRef.current;
+    if (!laptopOnlineRef.current || !cfg.localAgent) return;
+    const g = await fetchGuardianStatus(cfg);
+    if (g && g.ok) {
+      setGuardianStatus(g);
+    }
+    if (cfg.n8nBase && cfg.token) {
+      const sig = `${cfg.localAgent}|${cfg.n8nBase}|${cfg.token}`;
+      if (cloudRelaySyncedRef.current !== sig) {
+        const synced = await configureGuardianCloud(cfg);
+        if (synced) cloudRelaySyncedRef.current = sig;
+      }
+    }
+  }, []);
+
   const pingSystems = useCallback(async () => {
     const cfg = configRef.current;
 
@@ -361,8 +406,13 @@ export function App() {
       checkLaptopHealth(cfg),
       checkVisionRelayHealth(cfg),
     ]);
-    setLaptopOnline(Boolean(laptopHealth.ok));
+    const isLaptopUp = Boolean(laptopHealth.ok);
+    setLaptopOnline(isLaptopUp);
+    laptopOnlineRef.current = isLaptopUp;
     setVisionOnline(Boolean(visionHealth.ok || laptopHealth.vision_studio_online));
+    if (isLaptopUp) {
+      void refreshGuardian();
+    }
 
     if (cfg.n8nBase && cfg.token) {
       try {
@@ -380,7 +430,7 @@ export function App() {
       setCloudOnline(false);
       return false;
     }
-  }, []);
+  }, [refreshGuardian]);
 
   const refreshDashboard = useCallback(
     async (extraBody: Record<string, unknown> = { action: 'get' }) => {
@@ -500,6 +550,21 @@ export function App() {
         return;
       }
 
+      if (
+        action === 'guardian_status' ||
+        action === 'guardian_pause' ||
+        action === 'guardian_resume' ||
+        action === 'guardian_emergency_stop'
+      ) {
+        setGuardianOpen(true);
+        void refreshGuardian();
+        const isAndroidApk = Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android';
+        if (action !== 'guardian_status' && !isAndroidApk) {
+          pushToast('Focus Guardian lock can only be paused or stopped from the Android APK.', 'warn');
+        }
+        return;
+      }
+
       const widgetId = ACTION_TO_WIDGET[action];
       if (widgetId) {
         if (widgetId === 'timer' && Number(timerSeconds) > 0) {
@@ -543,6 +608,8 @@ export function App() {
     [
       closeAllWidgets,
       openWidget,
+      pushToast,
+      refreshGuardian,
       selectPersona,
       startFocusTimer,
     ]
@@ -586,6 +653,10 @@ export function App() {
           if (fast.persona) selectPersona(fast.persona, true);
           if (fast.theme) selectThemeManual(fast.theme, true);
           if (fast.openFeaturesModal) setFeaturesOpen(true);
+          if (fast.openGuardianModal) {
+            setGuardianOpen(true);
+            void refreshGuardian();
+          }
           if (fast.closeAllWidgets) closeAllWidgets();
           if (fast.startTimer) {
             startFocusTimer(fast.startTimer.seconds, fast.startTimer.label, false);
@@ -650,7 +721,18 @@ export function App() {
               text: cmd,
               persona: personaRef.current,
             });
-            setHudTag(pyFast.ui_action === 'start_focus_timer' ? 'STUDY SPRINT' : 'LAPTOP OPS');
+            setHudTag(
+              pyFast.hud_mode_tag ||
+                (pyFast.ui_action === 'start_focus_timer' ? 'STUDY SPRINT' : 'LAPTOP OPS')
+            );
+            if (pyFast.mood_theme) {
+              setTheme(pyFast.mood_theme);
+            }
+            if (pyFast.guardian) {
+              setGuardianStatus(pyFast.guardian);
+            } else {
+              void refreshGuardian();
+            }
 
             if (pyFast.ui_action) {
               handleUiAction(
@@ -669,15 +751,21 @@ export function App() {
               role: 'jarvis',
               text: finalReply,
               persona: personaRef.current,
-              apps: pyFast.tool_name ? [{ name: pyFast.tool_name, status: 'ok' }] : [],
+              apps: pyFast.tool_name
+                ? [{ name: pyFast.tool_name, status: pyFast.blocked_by_guardian ? 'blocked' : 'ok' }]
+                : [],
               execMs,
-              hudTag: 'LAPTOP OPS',
+              hudTag:
+                pyFast.hud_mode_tag ||
+                (pyFast.ui_action === 'start_focus_timer' ? 'STUDY SPRINT' : 'LAPTOP OPS'),
             });
 
             presentVoiceReply(finalSpoken);
             setVoiceFileUrl(undefined);
             setVoiceApps(
-              pyFast.tool_name ? [{ name: pyFast.tool_name, status: 'ok' }] : []
+              pyFast.tool_name
+                ? [{ name: pyFast.tool_name, status: pyFast.blocked_by_guardian ? 'blocked' : 'ok' }]
+                : []
             );
             setVoiceExecMs(execMs);
             setFollowups([]);
@@ -729,12 +817,22 @@ export function App() {
             : 'web_hud';
 
       try {
+        if (laptopOnlineRef.current && cfg.localAgent) {
+          void pingGuardianExec(cfg);
+        }
+        const gs = guardianStatusRef.current;
+        const guardianCtx =
+          gs && (gs.yt_locked || gs.shorts_locked || gs.should_rest || gs.reward_unlocked)
+            ? `Study:${gs.study_minutes + gs.yt_study_minutes}m Work:${gs.work_minutes}m YT:${gs.yt_entertainment_minutes}/${gs.yt_limit_minutes}m Shorts:${gs.yt_shorts_minutes}/${gs.shorts_limit_minutes}m YT_Locked:${gs.yt_locked} RestDue:${gs.should_rest} MeritReward:${gs.reward_unlocked} Streak:${gs.streak_days}d`
+            : undefined;
+
         const data = await sendJarvisCommand(cfg, {
           text: cmd,
           source: 'jarvis_app',
           ui_mode: conversationActiveRef.current ? 'live' : uiModeRef.current,
           persona_mode: personaRef.current,
           device_id: deviceId,
+          ...(guardianCtx ? { guardian_context: guardianCtx } : {}),
           ...(visual
             ? {
                 image_base64: visual.base64,
@@ -886,6 +984,7 @@ export function App() {
       openWidget,
       presentVoiceReply,
       pushToast,
+      refreshGuardian,
       selectPersona,
       selectThemeManual,
       selectUiMode,
@@ -913,13 +1012,14 @@ export function App() {
 
     const vitalsTimer = window.setInterval(() => {
       void refreshVitals();
+      void refreshGuardian();
     }, 12000);
 
     return () => {
       window.clearInterval(pingTimer);
       window.clearInterval(vitalsTimer);
     };
-  }, [pingSystems, refreshVitals, pushToast, sendCommand]);
+  }, [pingSystems, refreshGuardian, refreshVitals, pushToast, sendCommand]);
 
   const speechCallbacks = useRef({
     onStateChange: (nextState: VoiceState, isConvActive: boolean) => {
@@ -1181,6 +1281,10 @@ export function App() {
         case 'open_drawer':
           handleOpenDrawer();
           break;
+        case 'open_guardian':
+          setGuardianOpen(true);
+          void refreshGuardian();
+          break;
       }
     },
     [
@@ -1191,6 +1295,7 @@ export function App() {
       handleToggleWake,
       openWidget,
       pushToast,
+      refreshGuardian,
       selectPersona,
       selectThemeManual,
       sendCommand,
@@ -1212,8 +1317,9 @@ export function App() {
       }
       void refreshDashboard();
       void refreshVitals();
+      void refreshGuardian();
     },
-    [pingSystems, pushToast, refreshDashboard, refreshVitals]
+    [pingSystems, pushToast, refreshDashboard, refreshGuardian, refreshVitals]
   );
 
   const timerBtnText =
@@ -1228,7 +1334,13 @@ export function App() {
         coreState={coreState}
         uiMode={uiMode}
         shockwaveKey={shockwaveKey}
-        interactiveCore={Boolean(config.token) && !settingsOpen && !drawerOpen && !featuresOpen}
+        interactiveCore={
+          Boolean(config.token) &&
+          !settingsOpen &&
+          !drawerOpen &&
+          !featuresOpen &&
+          !guardianOpen
+        }
         onTapCore={() => void handleMicTap()}
       />
 
@@ -1250,11 +1362,19 @@ export function App() {
           micAlive={micAlive}
           timerText={timerBtnText}
           timerActive={timer.running || timer.open || timerWidgetOpen}
+          guardianLocked={Boolean(
+            guardianStatus?.always_on_lock && guardianStatus?.override_mode === 'ACTIVE'
+          )}
+          guardianBlocked={Boolean(guardianStatus?.yt_locked || guardianStatus?.shorts_locked)}
           onSelectPersona={(p) => selectPersona(p, true)}
           onSelectTheme={(t) => selectThemeManual(t, true)}
           onSelectUiMode={selectUiMode}
           onToggleWake={() => void handleToggleWake()}
           onOpenFeatures={() => setFeaturesOpen(true)}
+          onOpenGuardian={() => {
+            setGuardianOpen(true);
+            void refreshGuardian();
+          }}
           onToggleTimer={() => {
             if (timerWidgetOpen) {
               closeWidget('timer');
@@ -1417,6 +1537,17 @@ export function App() {
           open={featuresOpen}
           onClose={() => setFeaturesOpen(false)}
           onExecuteFeature={handleExecuteFeature}
+        />
+
+        <GuardianModal
+          open={guardianOpen}
+          config={config}
+          status={guardianStatus}
+          laptopOnline={laptopOnline}
+          onClose={() => setGuardianOpen(false)}
+          onRefresh={() => void refreshGuardian()}
+          onStatusUpdate={setGuardianStatus}
+          onToast={pushToast}
         />
 
         <CommandDrawer

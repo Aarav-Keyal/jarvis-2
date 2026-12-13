@@ -1519,6 +1519,19 @@ select.field option {
   background: rgba(255, 71, 87, 0.16);
 }
 
+.btn-pill.danger {
+  border-color: rgba(239, 68, 68, 0.72);
+  background: rgba(239, 68, 68, 0.22);
+  color: #fee2e2;
+  box-shadow: 0 0 18px rgba(239, 68, 68, 0.28);
+}
+
+.btn-pill.danger:hover:not(:disabled) {
+  background: rgba(239, 68, 68, 0.34);
+  border-color: rgba(248, 113, 113, 0.9);
+  color: #ffffff;
+}
+
 @keyframes livePulseBeat {
   0%, 100% {
     opacity: 1;

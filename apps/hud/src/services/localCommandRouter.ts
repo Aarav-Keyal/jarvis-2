@@ -14,6 +14,7 @@ export interface LocalFastPathResult {
   mark5Action?: { action: Mark5UiAction; payload?: Record<string, unknown> };
   closeAllWidgets?: boolean;
   openFeaturesModal?: boolean;
+  openGuardianModal?: boolean;
   startTimer?: { seconds: number; label: string };
   persona?: PersonaMode;
   theme?: ThemeId;
@@ -86,7 +87,14 @@ export function matchLocalFastPath(
     };
   }
 
-  // 3. Features Matrix Modal
+  // 3. Features Matrix & Focus Guardian Modal
+  if (/^(?:open|show)\s+(?:the\s+)?(?:focus\s+)?guardian(?:\s+modal|\s+panel)?$/i.test(lower)) {
+    return {
+      handled: true,
+      openGuardianModal: true,
+      reply: 'Opening Focus Guardian telemetry.',
+    };
+  }
   if (
     /\b(open features|show features|features matrix|what can you do|show commands|command list|command matrix|capabilities)\b/i.test(
       lower

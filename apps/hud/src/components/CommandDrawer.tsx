@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Check, Eye, RefreshCw, RotateCcw, Trash2, X } from 'lucide-react';
+import { GUARDIAN_CONTROL_NOTE_TITLE } from '../services/n8nClient';
 import type {
   DashboardResponse,
   DrawerTab,
@@ -205,12 +206,14 @@ export function CommandDrawer({
                 </div>
               </div>
 
-              {!dashData?.notes?.length ? (
+              {!dashData?.notes?.filter((n) => n.title !== GUARDIAN_CONTROL_NOTE_TITLE).length ? (
                 <div className="card" style={{ color: 'var(--muted)', fontSize: 13 }}>
                   No notes saved yet, Sir. Add one above or ask J.A.R.V.I.S. to save a task.
                 </div>
               ) : (
-                dashData.notes.map((n, idx) => {
+                dashData.notes
+                  .filter((n) => n.title !== GUARDIAN_CONTROL_NOTE_TITLE)
+                  .map((n, idx) => {
                   const isDone = n.status === 'done';
                   return (
                     <div key={`${n.title}_${idx}`} className="card">

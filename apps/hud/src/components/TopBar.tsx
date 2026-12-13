@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ChevronDown, Ear, MessageSquare, Mic, Settings, Sparkles, Timer, Zap } from 'lucide-react';
+import { ChevronDown, Ear, MessageSquare, Mic, Settings, Shield, Sparkles, Timer, Zap } from 'lucide-react';
 import { PERSONAS, THEME_IDS, THEMES } from '../config/themes';
 import type { VoiceState } from '../services/speechRecognition';
 import type { PersonaMode, ThemeId, UiMode } from '../types/jarvis';
@@ -21,11 +21,14 @@ interface TopBarProps {
   micAlive: boolean;
   timerText: string;
   timerActive: boolean;
+  guardianLocked: boolean;
+  guardianBlocked: boolean;
   onSelectPersona: (persona: PersonaMode) => void;
   onSelectTheme: (theme: ThemeId) => void;
   onSelectUiMode: (mode: UiMode) => void;
   onToggleWake: () => void;
   onOpenFeatures: () => void;
+  onOpenGuardian: () => void;
   onToggleTimer: () => void;
   onOpenDrawer: () => void;
   onOpenSettings: () => void;
@@ -54,11 +57,14 @@ export function TopBar({
   micAlive,
   timerText,
   timerActive,
+  guardianLocked,
+  guardianBlocked,
   onSelectPersona,
   onSelectTheme,
   onSelectUiMode,
   onToggleWake,
   onOpenFeatures,
+  onOpenGuardian,
   onToggleTimer,
   onOpenDrawer,
   onOpenSettings,
@@ -237,6 +243,17 @@ export function TopBar({
               <span>{timerText}</span>
             </button>
           )}
+
+          <button
+            type="button"
+            className={`btn-pill${guardianBlocked ? ' danger' : guardianLocked ? ' on' : ''}`}
+            onClick={onOpenGuardian}
+            title="Focus Guardian & Android Kill-Switch Telemetry"
+            aria-label="Focus Guardian"
+          >
+            <Shield size={13} style={{ color: guardianBlocked ? '#f87171' : 'var(--accent)' }} />
+            <span className="hide-sm">Guardian</span>
+          </button>
 
           <button
             type="button"

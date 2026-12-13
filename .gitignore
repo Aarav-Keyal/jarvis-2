@@ -22,6 +22,11 @@ elevenlabs_keys.txt
 **/elevenlabs_keys.txt
 services/laptop_agent/wake_greeting.mp3
 **/wake_greeting.mp3
+services/laptop_agent/guardian_state.json
+services/laptop_agent/guardian_state.json.tmp
+services/laptop_agent/guardian_cloud_config.json
+services/laptop_agent/guardian_cloud_config.json.tmp
+services/laptop_agent/whatsapp_syllabus_inbox.json
 
 # Android Signing & Build Artifacts
 *.keystore

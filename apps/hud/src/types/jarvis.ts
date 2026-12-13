@@ -44,7 +44,55 @@ export type Mark5UiAction =
   | 'open_widget_webcam'
   | 'open_widget_features'
   | 'close_all_widgets'
-  | 'end_conversation';
+  | 'end_conversation'
+  | 'guardian_status'
+  | 'guardian_pause'
+  | 'guardian_resume'
+  | 'guardian_emergency_stop';
+
+export type GuardianOverrideAction =
+  | 'EMERGENCY_STOP'
+  | 'PAUSE_30M'
+  | 'BONUS_30M'
+  | 'RESUME';
+
+export interface GuardianStatusResponse {
+  ok: boolean;
+  enabled: boolean;
+  always_on_lock: boolean;
+  override_mode: 'ACTIVE' | 'PAUSED' | 'STOPPED' | string;
+  paused_until_ts: number;
+  bonus_yt_minutes_today: number;
+  study_minutes: number;
+  work_minutes: number;
+  yt_study_minutes: number;
+  yt_entertainment_minutes: number;
+  yt_shorts_minutes: number;
+  continuous_focus_minutes: number;
+  break_minutes: number;
+  blocked_attempts: number;
+  subjects_completed: string[];
+  last_block_reason: string;
+  yt_limit_minutes: number;
+  shorts_limit_minutes: number;
+  reward_unlocked: boolean;
+  streak_days: number;
+  in_study_sprint: boolean;
+  yt_locked: boolean;
+  shorts_locked: boolean;
+  should_rest: boolean;
+  rest_reason: string;
+  execution_counter: number;
+  watchdog_alive: boolean;
+  cloud_relay_configured: boolean;
+  watchdog_stop_requested?: boolean;
+  shutdown_all_requested?: boolean;
+  recommended_action?: string;
+  mentor_advice?: string;
+  next_exam_subject?: string;
+  next_exam_date?: string;
+  next_exam_chapter?: string;
+}
 
 export interface WidgetState {
   id: WidgetId;
@@ -96,12 +144,16 @@ export interface FastCommandResponse {
   ok: boolean;
   matched: boolean;
   dry_run?: boolean;
+  blocked_by_guardian?: boolean;
   action_id?: string;
   tool_name?: string;
   parameters?: Record<string, unknown>;
   reply?: string;
   spoken_text?: string;
   dispatch_ms?: number;
+  mood_theme?: ThemeId;
+  hud_mode_tag?: string;
+  guardian?: GuardianStatusResponse;
   ui_action?: string;
   timer_seconds?: number;
   timer_label?: string;
@@ -113,6 +165,7 @@ export interface JarvisAppRequest {
   ui_mode: UiMode;
   persona_mode: PersonaMode;
   device_id: string;
+  guardian_context?: string;
   image_base64?: string;
   image_mime?: string;
   image_source?: 'camera' | 'screen';

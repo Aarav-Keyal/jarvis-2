@@ -1,5 +1,7 @@
 import type {
   FastCommandResponse,
+  GuardianOverrideAction,
+  GuardianStatusResponse,
   JarvisConfig,
   LaptopHealthResponse,
   LaptopVitalsResponse,
@@ -227,5 +229,88 @@ export async function fetchWakeAudio(cfg: JarvisConfig): Promise<Blob | null> {
     return null;
   } catch {
     return null;
+  }
+}
+
+export async function fetchGuardianStatus(
+  cfg: JarvisConfig
+): Promise<GuardianStatusResponse | null> {
+  const base = cleanBase(cfg.localAgent);
+  if (!base) return null;
+  try {
+    const resp = await fetch(`${base}/api/guardian/status`, {
+      method: 'GET',
+      headers: buildHeaders(cfg.token, false),
+      signal: AbortSignal.timeout(3000),
+    });
+    if (!resp.ok) return null;
+    return (await resp.json()) as GuardianStatusResponse;
+  } catch {
+    return null;
+  }
+}
+
+export async function configureGuardianCloud(cfg: JarvisConfig): Promise<boolean> {
+  const base = cleanBase(cfg.localAgent);
+  const n8n = cleanBase(cfg.n8nBase);
+  if (!base || !n8n || !cfg.token.trim()) return false;
+  try {
+    const resp = await fetch(`${base}/api/guardian/configure-cloud`, {
+      method: 'POST',
+      headers: buildHeaders(cfg.token),
+      body: JSON.stringify({
+        dashboard_url: `${n8n}/jarvis-dashboard`,
+        app_token: cfg.token.trim(),
+      }),
+      signal: AbortSignal.timeout(4000),
+    });
+    return resp.ok;
+  } catch {
+    return false;
+  }
+}
+
+export async function pingGuardianExec(cfg: JarvisConfig): Promise<void> {
+  const base = cleanBase(cfg.localAgent);
+  if (!base) return;
+  try {
+    await fetch(`${base}/api/guardian/ping-exec`, {
+      method: 'POST',
+      headers: buildHeaders(cfg.token, false),
+      signal: AbortSignal.timeout(2500),
+    });
+  } catch {
+    // Non-fatal silent hook
+  }
+}
+
+export async function sendGuardianOverrideLan(
+  cfg: JarvisConfig,
+  action: GuardianOverrideAction
+): Promise<{ ok: boolean; error?: string; status?: GuardianStatusResponse }> {
+  const base = cleanBase(cfg.localAgent);
+  if (!base) return { ok: false, error: 'Laptop Agent URL not configured' };
+  try {
+    const resp = await fetch(`${base}/api/guardian/override`, {
+      method: 'POST',
+      headers: {
+        ...buildHeaders(cfg.token),
+        'X-Jarvis-Remote-Source': 'android_apk',
+      },
+      body: JSON.stringify({ action, dry_run: false }),
+      signal: AbortSignal.timeout(5000),
+    });
+    const data = (await resp.json().catch(() => ({}))) as {
+      ok?: boolean;
+      error?: string;
+      status?: GuardianStatusResponse;
+    };
+    return {
+      ok: resp.ok && Boolean(data.ok),
+      error: data.error,
+      status: data.status,
+    };
+  } catch {
+    return { ok: false, error: 'Laptop LAN unreachable' };
   }
 }

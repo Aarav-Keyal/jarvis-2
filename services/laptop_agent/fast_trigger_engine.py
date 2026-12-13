@@ -19,6 +19,7 @@ from study_engine import (
     get_next_upcoming_exam,
     get_subject_chapters,
 )
+from focus_guardian_engine import YT_STUDY_KEYWORDS, focus_guardian
 
 WAKE_FILLER_RE = re.compile(
     r"^(?:(?:hey|ok|okay|hi|yo|bro)\s+)?(?:jarvis|jarvish|jarves|jarvas)[\s,.:;-]*",
@@ -94,6 +95,11 @@ class FastMatch:
     timer_seconds: Optional[int] = None
     timer_label: Optional[str] = None
     skip_thread: bool = False
+    blocked_by_guardian: bool = False
+    mood_theme: Optional[str] = None
+    hud_mode_tag: Optional[str] = None
+    guardian: Optional[Dict[str, Any]] = None
+    on_match: Optional[Callable[[], None]] = None
 
 
 def _normalize_command(raw_text: str) -> str:
@@ -123,10 +129,110 @@ def _extract_subject(text: str) -> Optional[str]:
     return m.group(1).strip() if m else None
 
 
+def _is_yt_study_topic(topic: str) -> bool:
+    tl = (topic or "").lower()
+    if "shorts" in tl or "#shorts" in tl:
+        return False
+    return any(kw in tl for kw in YT_STUDY_KEYWORDS)
+
+
+def _yt_blocked_refusal(suffix: str = "") -> FastMatch:
+    g = focus_guardian.get_mentor_guidance()
+    yt_used = g["yt_entertainment_minutes"]
+    yt_lim = g["yt_limit_minutes"]
+    nxt_subj = g["next_exam_subject"]
+    nxt_date = _format_short_date(g["next_exam_date"]) or g["next_exam_date"]
+    nxt_ch = g["next_exam_chapter"]
+    msg = (
+        f"Holding the line, Aarav—entertainment YouTube is locked right now "
+        f"({yt_used}m watched, limit {yt_lim}m today) and your {nxt_subj} exam is on {nxt_date}. "
+        f"Say 'open YouTube for my exam' for {nxt_ch} or take a real screen-free break."
+    )
+    if suffix:
+        msg = f"{msg} {suffix}"
+    return FastMatch(
+        action_id="guardian_yt_refused",
+        tool_name="laptop_guardian_mentor",
+        parameters={},
+        reply=msg,
+        spoken_text=msg,
+        skip_thread=True,
+        blocked_by_guardian=True,
+        mood_theme="crimson",
+        hud_mode_tag="FOCUS GUARDIAN",
+        guardian=g,
+    )
+
+
 def _match_intent(text: str) -> Optional[FastMatch]:
     if not text:
         return None
     low = text.lower()
+
+    # ------------------------------------------------------------
+    # -1. FOCUS GUARDIAN BYPASS REFUSAL, MENTOR & SUBJECT COMPLETION
+    # ------------------------------------------------------------
+    if re.search(
+        r"\b(?:unblock\s+youtube|let\s+me\s+watch\s+youtube|turn\s+off\s+(?:youtube\s+)?blocker|stop\s+blocking\s+youtube|disable\s+(?:focus\s+)?guardian|turn\s+off\s+(?:focus\s+)?guardian|pause\s+(?:focus\s+)?guardian|unlock\s+guardian|close\s+jarvis|shut\s*down\s+jarvis|stop\s+jarvis\s+on\s+laptop|kill\s+jarvis|disable\s+always\s*on)\b",
+        low,
+    ):
+        g = focus_guardian.get_status()
+        msg = (
+            "Can't unlock that from the laptop, Aarav—Focus Guardian is always-on locked. "
+            "Only your Android J.A.R.V.I.S. APK can pause, grant bonus time, or stop me."
+        )
+        return FastMatch(
+            action_id="guardian_bypass_refused",
+            tool_name="laptop_guardian_mentor",
+            parameters={},
+            reply=msg,
+            spoken_text=msg,
+            skip_thread=True,
+            blocked_by_guardian=True,
+            mood_theme="crimson",
+            hud_mode_tag="FOCUS GUARDIAN",
+            guardian=g,
+        )
+
+    if re.match(
+        r"^(?:what\s+should\s+i\s+do|should\s+i\s+study\s+or\s+work|should\s+i\s+take\s+a\s+(?:rest|break)|can\s+i\s+watch\s+youtube|(?:check\s+)?(?:my\s+)?focus\s+stats|guardian\s+status|how\s+much\s+youtube\s+have\s+i\s+watched)$",
+        low,
+    ):
+        g = focus_guardian.get_mentor_guidance()
+        mood = (
+            "crimson"
+            if (g["yt_locked"] or g["shorts_locked"])
+            else ("emerald" if g["reward_unlocked"] else None)
+        )
+        return FastMatch(
+            action_id="guardian_mentor_guidance",
+            tool_name="laptop_guardian_mentor",
+            parameters={},
+            reply=g["mentor_advice"],
+            spoken_text=g["mentor_advice"],
+            skip_thread=True,
+            mood_theme=mood,
+            hud_mode_tag="FOCUS GUARDIAN",
+            guardian=g,
+        )
+
+    m_done1 = re.match(r"^(?:i\s+)?(?:finished|completed)\s+(?:studying\s+|my\s+)?(.+?)(?:\s+today)?$", text, re.IGNORECASE)
+    m_done2 = re.match(r"^mark\s+(.+?)\s+(?:done|finished|completed)$", text, re.IGNORECASE)
+    if m_done1 or m_done2:
+        subj_raw = (m_done1 or m_done2).group(1).strip()  # type: ignore[union-attr]
+        if subj_raw and len(subj_raw) <= 40:
+            g = focus_guardian.mark_subject_completed(subj_raw)
+            msg = f"Marked {subj_raw.title()} completed today ({len(g['subjects_completed'])} done). {g['mentor_advice']}"
+            return FastMatch(
+                action_id="guardian_subject_completed",
+                tool_name="laptop_guardian_mentor",
+                parameters={"subject": subj_raw},
+                reply=msg,
+                spoken_text=msg,
+                skip_thread=True,
+                hud_mode_tag="FOCUS GUARDIAN",
+                guardian=g,
+            )
 
     # ------------------------------------------------------------
     # 0. SYLLABUS-AWARE EXAM & STUDY SPRINT ENGINE (< 5ms)
@@ -170,6 +276,7 @@ def _match_intent(text: str) -> Optional[FastMatch]:
             ui_action="start_focus_timer",
             timer_seconds=1500,
             timer_label=f"{subj_name} Sprint",
+            on_match=lambda: focus_guardian.start_study_sprint(25),
         )
 
     # Direct Exam YouTube / PW Class 8 Chapter Launcher
@@ -412,13 +519,16 @@ def _match_intent(text: str) -> Optional[FastMatch]:
             )
 
     # ------------------------------------------------------------
-    # 3. YOUTUBE AUTOPLAY & INSTANT WEB SEARCH
+    # 3. YOUTUBE AUTOPLAY & INSTANT WEB SEARCH (GUARDIAN-GATED FOR ENTERTAINMENT)
     # ------------------------------------------------------------
     m_yt1 = re.match(r"^(?:play|watch|open)\s+(.+?)\s+on\s+youtube$", text, re.IGNORECASE)
     m_yt2 = re.match(r"^youtube\s+(?:play|watch)\s+(.+)$", text, re.IGNORECASE)
     m_yt3 = re.match(r"^search\s+youtube\s+for\s+(.+)$", text, re.IGNORECASE)
-    if m_yt1 or m_yt2 or m_yt3:
-        yt_query = (m_yt1 or m_yt2 or m_yt3).group(1).strip()  # type: ignore[union-attr]
+    m_yt4 = re.match(r"^open\s+youtube\s+for\s+(.+)$", text, re.IGNORECASE)
+    if m_yt1 or m_yt2 or m_yt3 or m_yt4:
+        yt_query = (m_yt1 or m_yt2 or m_yt3 or m_yt4).group(1).strip()  # type: ignore[union-attr]
+        if not _is_yt_study_topic(yt_query) and focus_guardian.is_entertainment_yt_locked():
+            return _yt_blocked_refusal()
         return FastMatch(
             action_id="youtube_play",
             tool_name="laptop_youtube_play",
@@ -428,6 +538,8 @@ def _match_intent(text: str) -> Optional[FastMatch]:
         )
 
     if re.match(r"^(?:open|launch|start)\s+youtube$", low):
+        if focus_guardian.is_entertainment_yt_locked():
+            return _yt_blocked_refusal()
         return FastMatch(
             action_id="youtube_open",
             tool_name="laptop_youtube_play",
@@ -671,21 +783,28 @@ def match_and_dispatch(
             "dispatch_ms": round((time.perf_counter() - t0) * 1000, 2),
         }
 
-    if not dry_run and not matched.skip_thread:
-        def _run_bg() -> None:
+    if not dry_run:
+        if matched.on_match:
             try:
-                execute_fn(matched.tool_name, matched.parameters)
+                matched.on_match()
             except Exception:
                 pass
+        if not matched.skip_thread:
+            def _run_bg() -> None:
+                try:
+                    execute_fn(matched.tool_name, matched.parameters)
+                except Exception:
+                    pass
 
-        threading.Thread(
-            target=_run_bg, daemon=True, name=f"jarvis-fast-{matched.action_id}"
-        ).start()
+            threading.Thread(
+                target=_run_bg, daemon=True, name=f"jarvis-fast-{matched.action_id}"
+            ).start()
 
     out: Dict[str, Any] = {
         "ok": True,
         "matched": True,
         "dry_run": dry_run,
+        "blocked_by_guardian": matched.blocked_by_guardian,
         "action_id": matched.action_id,
         "tool_name": matched.tool_name,
         "parameters": matched.parameters,
@@ -693,6 +812,12 @@ def match_and_dispatch(
         "spoken_text": matched.spoken_text,
         "dispatch_ms": round((time.perf_counter() - t0) * 1000, 2),
     }
+    if matched.mood_theme:
+        out["mood_theme"] = matched.mood_theme
+    if matched.hud_mode_tag:
+        out["hud_mode_tag"] = matched.hud_mode_tag
+    if matched.guardian:
+        out["guardian"] = matched.guardian
     if matched.ui_action:
         out["ui_action"] = matched.ui_action
     if matched.timer_seconds:
